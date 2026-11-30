@@ -663,6 +663,11 @@
           </div>
         </div>
       </div>
+
+      <!-- Physical card types + shipping fee -->
+      <div class="border-t border-secondary-200 pt-6">
+        <AdminCardTypesPricing :currency="plans[0]?.currency || 'MYR'" />
+      </div>
     </div>
 
     <!-- ================= LEGAL DOCUMENTS TAB ================= -->

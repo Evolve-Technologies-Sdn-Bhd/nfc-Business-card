@@ -535,6 +535,16 @@ Route::middleware(['auth:sanctum', 'admin', \App\Http\Middleware\LogActivity::cl
         Route::post('/bulk-update', [PlanPriceController::class, 'bulkUpdate']);
     });
 
+    // ✅ Physical card types + shipping (Configuration → Plan Pricing)
+    Route::middleware('admin:billing.prices')->group(function () {
+        Route::get('/card-types', [\App\Http\Controllers\Api\Admin\CardTypeController::class, 'index']);
+        Route::post('/card-types', [\App\Http\Controllers\Api\Admin\CardTypeController::class, 'store']);
+        Route::put('/card-types/{cardType}', [\App\Http\Controllers\Api\Admin\CardTypeController::class, 'update']);
+        Route::delete('/card-types/{cardType}', [\App\Http\Controllers\Api\Admin\CardTypeController::class, 'destroy']);
+        Route::get('/checkout-settings', [\App\Http\Controllers\Api\Admin\CardTypeController::class, 'getSettings']);
+        Route::put('/checkout-settings', [\App\Http\Controllers\Api\Admin\CardTypeController::class, 'updateSettings']);
+    });
+
     // ✅ Profile Design Options Management
     Route::prefix('profile-design-options')->group(function () {
         Route::get('/', [ProfileDesignController::class, 'adminIndex']);

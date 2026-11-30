@@ -76,6 +76,45 @@
                       <p class="text-helper">One-time</p>
                     </div>
                   </div>
+                  <fieldset
+                    v-if="cardTypes.length > 1"
+                    class="mt-3"
+                    :disabled="!!selectedPaymentRail"
+                  >
+                    <legend class="text-body text-secondary-600 mb-2">
+                      Card type
+                    </legend>
+                    <div class="grid gap-2 sm:grid-cols-2">
+                      <label
+                        v-for="type in cardTypes"
+                        :key="type.id"
+                        class="flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors"
+                        :class="
+                          selectedCardTypeId === type.id
+                            ? 'border-primary-500 bg-primary-50'
+                            : 'border-secondary-200 hover:border-secondary-300'
+                        "
+                      >
+                        <input
+                          v-model="selectedCardTypeId"
+                          type="radio"
+                          name="card-type"
+                          :value="type.id"
+                          class="mt-1"
+                        />
+                        <span class="min-w-0 flex-1">
+                          <span class="flex items-baseline justify-between gap-2">
+                            <span class="font-medium text-secondary-900">{{ type.name }}</span>
+                            <span class="text-body-sm font-semibold text-secondary-900">{{ formatMoney(type.price) }}</span>
+                          </span>
+                          <span v-if="type.description" class="block text-helper">{{ type.description }}</span>
+                        </span>
+                      </label>
+                    </div>
+                    <p v-if="selectedPaymentRail" class="text-helper mt-2">
+                      Go back to payment methods to change the card type.
+                    </p>
+                  </fieldset>
                   <div class="flex items-center justify-between mt-3">
                     <span class="text-body text-secondary-600">Quantity</span>
                     <div class="flex items-center gap-2">
@@ -116,7 +155,7 @@
                   <div>
                     <h3 class="font-semibold text-secondary-900">Shipping</h3>
                     <p class="card-subtitle">
-                      Standard delivery (5-7 business days)
+                      {{ shippingLabel }}
                     </p>
                   </div>
                   <div class="text-right">
@@ -656,8 +695,22 @@ const marketingConsent = ref(false);
 
 // Payment rail selection
 const selectedPaymentRail = ref(null);
-const paymentFee = ref(0);
 const feeCalculation = ref(null);
+// Fee from /payment/calculate-fees when the rail was picked; used only when
+// the response carries no rate to recompute from.
+const staticPaymentFee = ref(0);
+// Recomputed from the rail's rate whenever the order total changes, with the
+// same formula the server uses to check the amount.
+const paymentFee = computed(() => {
+  const calc = feeCalculation.value;
+  const pct = Number(calc?.fee_percentage);
+  const fixed = Number(calc?.fee_fixed);
+  if (Number.isFinite(pct) && Number.isFinite(fixed)) {
+    const raw = (orderSummary.value.total * pct) / 100 + fixed;
+    return Math.round((raw + Number.EPSILON) * 100) / 100;
+  }
+  return staticPaymentFee.value;
+});
 
 // Shipping address (delivery address for the physical NFC card). For a guest
 // the email doubles as the address of the account created at Pay time.
@@ -686,11 +739,24 @@ const decreaseQuantity = () => {
   if (cardQuantity.value > 1) cardQuantity.value--;
 };
 
-// Physical card / shipping pricing — sourced from the backend
-// (GET /payment/config → config/payment.php 'checkout'). Defaults mirror the
-// backend defaults so checkout still works if the config call fails.
-const cardUnitPrice = ref(15);
+// Physical card types + shipping — managed by admins (Configuration → Plan
+// Pricing) and served by GET /payment/config. The server re-prices the order
+// at /payment/initiate, so these numbers are for display only. Defaults keep
+// the summary readable if the config call fails.
+const cardTypes = ref([]);
+const selectedCardTypeId = ref(null);
+const cardUnitPriceFallback = ref(15);
 const shippingCost = ref(5);
+const shippingLabel = ref("Standard delivery (5-7 business days)");
+
+const selectedCardType = computed(
+  () => cardTypes.value.find((t) => t.id === selectedCardTypeId.value) || null
+);
+const cardUnitPrice = computed(() =>
+  selectedCardType.value
+    ? Number(selectedCardType.value.price)
+    : cardUnitPriceFallback.value
+);
 
 // Order summary
 const orderSummary = computed(() => {
@@ -705,7 +771,7 @@ const orderSummary = computed(() => {
     premium: "For growing businesses",
     business: "For large organizations",
   };
-  const cardTypes = {
+  const cardTypeLabels = {
     basic: "Basic NFC Card",
     premium: "Premium NFC Card",
     business: "Business NFC Card",
@@ -722,7 +788,8 @@ const orderSummary = computed(() => {
     planDescription:
       planDescriptions[selectedPlan] || "Perfect for getting started",
     planPrice,
-    cardType: cardTypes[selectedPlan] || "Digital Only",
+    cardType:
+      selectedCardType.value?.name || cardTypeLabels[selectedPlan] || "Physical NFC Card",
     cardUnitPrice: unitPrice,
     cardPrice,
     shippingCost: shipping,
@@ -733,7 +800,10 @@ const orderSummary = computed(() => {
 // Order metadata for payment components
 const orderMetadata = computed(() => ({
   plan: plan.value,
+  // The plan the summary is priced from; the server prices the order from it.
+  priced_plan: planForDesign.value,
   plan_price: orderSummary.value.planPrice,
+  card_type_id: selectedCardTypeId.value,
   card_type: orderSummary.value.cardType,
   card_unit_price: orderSummary.value.cardUnitPrice,
   card_quantity: cardQuantity.value,
@@ -866,11 +936,11 @@ const handleRailSelected = ({ rail, feeCalculation: fee }) => {
 
   // Handle different fee calculation structures
   if (fee?.fees?.total_fee !== undefined) {
-    paymentFee.value = fee.fees.total_fee;
+    staticPaymentFee.value = fee.fees.total_fee;
   } else if (fee?.fee !== undefined) {
-    paymentFee.value = fee.fee;
+    staticPaymentFee.value = fee.fee;
   } else {
-    paymentFee.value = 0;
+    staticPaymentFee.value = 0;
     console.warn('Fee calculation missing total_fee:', fee);
   }
 
@@ -948,11 +1018,21 @@ const loadCheckoutConfig = async () => {
     const { $api } = useNuxtApp();
     const response = await $api.get("/payment/config");
     const data = response?.data ?? response;
-    if (data?.card_unit_price !== undefined) {
-      cardUnitPrice.value = Number(data.card_unit_price);
+    if (data?.card_unit_price != null) {
+      cardUnitPriceFallback.value = Number(data.card_unit_price);
+    }
+    if (Array.isArray(data?.card_types)) {
+      cardTypes.value = data.card_types;
+      if (!cardTypes.value.some((t) => t.id === selectedCardTypeId.value)) {
+        selectedCardTypeId.value =
+          data.default_card_type_id ?? cardTypes.value[0]?.id ?? null;
+      }
     }
     if (data?.shipping_fee !== undefined) {
       shippingCost.value = Number(data.shipping_fee);
+    }
+    if (data?.shipping_label) {
+      shippingLabel.value = data.shipping_label;
     }
     if (data?.max_card_quantity) {
       maxQuantity.value = Number(data.max_card_quantity);

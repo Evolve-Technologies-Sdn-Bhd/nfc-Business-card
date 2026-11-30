@@ -206,7 +206,7 @@ const initiatePayment = async () => {
     }
   } catch (err) {
     console.error('Payment initiation failed:', err)
-    errorMessage.value = err.message || err.data?.message || 'Payment failed. Please try again.'
+    errorMessage.value = err.data?.message || err.message || 'Payment failed. Please try again.'
     emit('payment-failed', err)
   } finally {
     processing.value = false

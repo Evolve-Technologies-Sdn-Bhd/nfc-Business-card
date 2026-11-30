@@ -255,10 +255,10 @@ return [
     |--------------------------------------------------------------------------
     | Checkout / Physical NFC Card Pricing
     |--------------------------------------------------------------------------
-    | Single source of truth for the physical card unit price and the flat
-    | shipping fee applied at checkout. The checkout page reads these via the
-    | public GET /payment/config endpoint instead of hard-coding the amounts in
-    | the Vue component, so pricing changes no longer require a frontend deploy.
+    | Initial values only. Card types (with their prices) and the shipping fee
+    | now live in the card_types / checkout_settings tables, managed under
+    | Admin → Configuration → Plan Pricing. These env values seed those tables
+    | when the migration first runs and are not read at checkout after that.
     */
     'checkout' => [
         'card_unit_price' => (float) env('CHECKOUT_CARD_UNIT_PRICE', 15.00),

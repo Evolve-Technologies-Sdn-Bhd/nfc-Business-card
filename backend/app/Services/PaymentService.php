@@ -448,7 +448,12 @@ class PaymentService
                     'unit_price' => $cardUnitPrice,
                     'quantity' => $cardQuantity,
                     'line_total' => round($cardUnitPrice * $cardQuantity, 2),
-                    'metadata' => ['card_type' => $cardType, 'quantity' => $cardQuantity],
+                    'metadata' => [
+                        'card_type' => $cardType,
+                        'card_type_id' => $metadata['card_type_id'] ?? null,
+                        'card_type_slug' => $metadata['card_type_slug'] ?? null,
+                        'quantity' => $cardQuantity,
+                    ],
                 ]);
             }
         } else {
