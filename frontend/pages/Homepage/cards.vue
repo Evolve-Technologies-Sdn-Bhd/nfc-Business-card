@@ -14,7 +14,7 @@
         </p>
       </div>
 
-      <div class="mb-20">
+      <div v-if="materials.length" class="mb-20">
         <h2 class="gallery-sub">Premium card materials</h2>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-10">
           <div
@@ -290,7 +290,7 @@ definePageMeta({ layout: 'public', middleware: 'guest' });
 useSeoMeta({
   title: "Cards - NFCGo Premium NFC Card Materials & Designs",
   description:
-    "Browse NFCGo card materials — Classic PVC, Premium Metal and Eco Bamboo — plus ready-made design templates and custom bulk orders.",
+    "Browse NFCGo card materials, ready-made design templates and custom bulk orders.",
 });
 
 const { setupReveal } = useScrollReveal();
@@ -299,51 +299,6 @@ const { $api } = useNuxtApp();
 const config = useRuntimeConfig();
 
 const { openContactModal } = usePublicUi();
-
-// Card material showcase. Comes from the admin card types (Configuration →
-// Plan Pricing, "Show on homepage"); this list is only the fallback when that
-// call fails or returns nothing.
-const fallbackMaterials = [
-  {
-    name: "Classic PVC",
-    tagline:
-      "Durable, affordable and perfect for everyday professional use.",
-    price: "RM29",
-    badge: "Most Popular",
-    badgeClass: "text-[color:var(--brass-200)]",
-    face: "lp-face-pvc",
-    accent: "text-secondary-900",
-    sub: "text-secondary-500",
-    sampleName: "Your Name",
-    sampleRole: "Job Title",
-  },
-  {
-    name: "Premium Metal",
-    tagline:
-      "Luxurious brushed metal with laser engraving. Unforgettable in hand.",
-    price: "RM89",
-    badge: "Premium",
-    badgeClass: "text-[color:var(--brass)]",
-    face: "lp-face-metal",
-    accent: "text-white",
-    sub: "text-white/60",
-    sampleName: "Your Name",
-    sampleRole: "Job Title",
-  },
-  {
-    name: "Eco Bamboo",
-    tagline:
-      "Sustainable wood-grain finish. Perfect for eco-conscious brands.",
-    price: "RM59",
-    badge: "Eco-Friendly",
-    badgeClass: "text-[#9db98f]",
-    face: "lp-face-bamboo",
-    accent: "text-secondary-900",
-    sub: "text-secondary-600",
-    sampleName: "Your Name",
-    sampleRole: "Job Title",
-  },
-];
 
 // How each CSS finish draws its mock card and badge.
 const FINISH_STYLES = {
@@ -386,21 +341,21 @@ const toMaterial = (type, currency) => ({
   sampleRole: "Job Title",
 });
 
-const materials = ref(
-  fallbackMaterials.map((m) => ({ ...m, key: m.name, frontImage: null, backImage: null }))
-);
+// Card material showcase: exactly the card types that are active and marked
+// "Show on homepage" in Configuration → Plan Pricing. Empty → section hidden.
+const materials = ref([]);
 
 const loadMaterials = async () => {
   try {
     const res = await $api.get("/payment/card-types");
     const list = Array.isArray(res?.data) ? res.data : [];
-    if (list.length) {
-      const currency = res?.currency || "MYR";
-      materials.value = list.map((t) => toMaterial(t, currency));
-      nextTick(setupReveal);
-    }
+    const currency = res?.currency || "MYR";
+    materials.value = list.map((t) => toMaterial(t, currency));
+    nextTick(setupReveal);
   } catch (error) {
+    // No made-up materials: if the list can't load, the section stays hidden.
     console.error("Failed to load card materials:", error);
+    materials.value = [];
   }
 };
 
