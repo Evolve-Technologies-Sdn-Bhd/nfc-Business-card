@@ -270,7 +270,30 @@
         <div class="space-y-8">
           <!-- Live card preview: sits above the design choices so every
                template / upload change is visible straight away -->
+          <!-- Nothing to preview until a design is picked: a template, or both
+               sides of a custom upload. -->
+          <div
+            v-if="!hasDesignChoice"
+            class="bg-white rounded-2xl shadow-lg p-6 text-center"
+          >
+            <div
+              class="mx-auto flex aspect-[1.586] w-full max-w-sm flex-col items-center justify-center rounded-xl border-2 border-dashed border-secondary-300 bg-secondary-50 px-6"
+            >
+              <Icon name="heroicons:rectangle-stack" class="h-10 w-10 text-secondary-400" />
+              <p class="card-title text-secondary-700 mt-3">
+                {{ designMethod === "template" ? "Choose a template first" : "Upload your card design" }}
+              </p>
+              <p class="text-body-sm text-secondary-500 mt-1">
+                {{
+                  designMethod === "template"
+                    ? "Pick a template below to see your card preview."
+                    : "Upload the front and back below to see your card preview."
+                }}
+              </p>
+            </div>
+          </div>
           <CardExamples
+            v-else
             :card-info="cardInfo"
             :selected-template="selectedTemplateData"
             :design-method="designMethod"
@@ -669,10 +692,9 @@ const fetchTemplates = async () => {
     );
     if (response.success) {
       apiTemplates.value = response.data;
-      if (response.data.length > 0 && !selectedTemplate.value) {
-        // Auto-select first template if available
-        selectTemplate(response.data[0]);
-      } else if (selectedTemplate.value) {
+      // No auto-select: the user picks a template themselves, and the preview
+      // stays empty until they do.
+      if (selectedTemplate.value) {
         // Re-hydrate the full template object when resuming a draft.
         const match = response.data.find((t) => t.id === selectedTemplate.value);
         if (match) selectedTemplateData.value = match;
@@ -698,6 +720,13 @@ const currentPlanName = computed(() => {
   const plan = planForDesign.value;
   return plan.charAt(0).toUpperCase() + plan.slice(1);
 });
+
+// Has the user picked something to preview yet?
+const hasDesignChoice = computed(() =>
+  designMethod.value === "template"
+    ? !!selectedTemplateData.value
+    : !!(cardDesign.front || cardDesign.back)
+);
 
 // Form validation
 const isFormValid = computed(() => {
@@ -734,12 +763,8 @@ onMounted(async () => {
   if (saved.designMethod) designMethod.value = saved.designMethod;
   if (saved.selectedTemplate) selectedTemplate.value = saved.selectedTemplate;
 
-  // Fall back to the user profile when the draft has no value yet.
-  if (authStore.user) {
-    cardInfo.name = cardInfo.name || authStore.user.full_name || "";
-    cardInfo.email = cardInfo.email || authStore.user.email || "";
-    cardInfo.position = cardInfo.position || authStore.user.job_title || "";
-  }
+  // No other pre-fill: a new card starts with empty fields. Only what this
+  // account typed into its own draft (above) is restored.
 
   // Fetch templates from API
   await fetchTemplates();
