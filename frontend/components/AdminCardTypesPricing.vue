@@ -52,7 +52,8 @@
                   <div class="min-w-0">
                 <p class="font-semibold text-secondary-900">
                   {{ type.name }}
-                  <span v-if="type.show_on_homepage" class="ml-1 text-caption font-normal text-info-600">· on homepage</span>
+                  <span v-if="type.is_active && type.show_on_homepage" class="ml-1 text-caption font-normal text-info-600">· on homepage</span>
+                  <span v-else class="ml-1 text-caption font-normal text-secondary-400">· hidden from homepage</span>
                 </p>
                 <p class="text-caption text-secondary-500">
                   {{ type.material || '—' }}<span v-if="type.description"> · {{ type.description }}</span>
@@ -287,7 +288,7 @@
                 </label>
                 <label class="flex items-center gap-2 text-body-sm text-secondary-700">
                   <input v-model="form.show_on_homepage" type="checkbox" class="rounded" />
-                  Show on homepage
+                  Show on homepage <span class="text-caption text-secondary-400">(only while active)</span>
                 </label>
               </div>
             </div>

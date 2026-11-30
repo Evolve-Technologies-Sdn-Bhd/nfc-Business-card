@@ -152,11 +152,13 @@ class CardTypeController extends Controller
     }
 
     /**
-     * Public: card types for the homepage "Premium card materials" section.
+     * Public: active card types marked "Show on homepage", for the homepage
+     * "Premium card materials" section.
      */
     public function showcase()
     {
-        $types = CardType::where('show_on_homepage', true)->ordered()->get()
+        // Only what customers can actually order, and only if marked for the homepage.
+        $types = CardType::active()->where('show_on_homepage', true)->ordered()->get()
             ->map(fn (CardType $type) => [
                 'id' => $type->id,
                 'name' => $type->name,
@@ -168,7 +170,6 @@ class CardTypeController extends Controller
                 'finish' => $type->finish,
                 'front_image_url' => $type->front_image_url,
                 'back_image_url' => $type->back_image_url,
-                'is_orderable' => $type->is_active,
             ])->values();
 
         return response()->json([
