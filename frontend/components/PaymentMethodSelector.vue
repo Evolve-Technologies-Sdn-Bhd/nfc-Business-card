@@ -302,7 +302,7 @@ watch([selectedRail, () => props.amount], async ([newRail, newAmount]) => {
       // Try API calculation first
       feeCalculation.value = await calculateFees(newAmount, props.currency, newRail)
     } catch (err) {
-      console.error('Failed to calculate fees via API, calculating manually:', err)
+      console.error('Failed to calculate fees via API, calculating manually:', err?.data || err, { amount: newAmount, rail: newRail })
       // Fallback to manual calculation
       feeCalculation.value = calculateFeesManually(newAmount, newRail)
     }

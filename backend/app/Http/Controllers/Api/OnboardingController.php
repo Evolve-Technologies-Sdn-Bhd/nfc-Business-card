@@ -232,7 +232,7 @@ class OnboardingController extends Controller
             'front_design' => 'required|image|mimes:jpeg,png,jpg,gif|max:10240', // 10MB max
             'back_design' => 'required|image|mimes:jpeg,png,jpg,gif|max:10240', // 10MB max
             'design_method' => 'required|in:template,custom',
-            'selected_template' => 'nullable|string',
+            'selected_template' => 'nullable',
         ]);
 
         if ($validator->fails()) {
@@ -371,7 +371,8 @@ class OnboardingController extends Controller
             'plan' => 'nullable|string|in:free,basic,premium,business',
             'cardInfo' => 'nullable|array',
             'cardDesign' => 'nullable|array',
-            'selectedTemplate' => 'nullable|string',
+            // Template ids are numeric in the UI, so accept an int as well as a string.
+            'selectedTemplate' => ['nullable', fn ($attr, $v, $fail) => is_string($v) || is_int($v) ? null : $fail('The selected template is invalid.')],
             'designMethod' => 'nullable|string',
             'shipping' => 'nullable|array',
         ]);
