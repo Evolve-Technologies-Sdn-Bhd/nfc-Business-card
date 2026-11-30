@@ -1372,6 +1372,211 @@
       </form>
     </div>
 
+    <!-- ================= MAINTENANCE TAB ================= -->
+    <div v-show="activeMainTab === 'maintenance'">
+      <form class="space-y-6" @submit.prevent="saveMaintenanceSettings">
+        <!-- Live status -->
+        <div
+          class="flex flex-wrap items-start gap-4 rounded-xl border-2 p-5"
+          :class="
+            maintenanceStatus.active
+              ? 'border-error-300 bg-error-50'
+              : maintenanceStatus.upcoming
+                ? 'border-warning-300 bg-warning-50'
+                : 'border-success-200 bg-success-50'
+          "
+        >
+          <Icon
+            :name="
+              maintenanceStatus.active
+                ? 'heroicons:wrench-screwdriver'
+                : maintenanceStatus.upcoming
+                  ? 'heroicons:clock'
+                  : 'heroicons:check-circle'
+            "
+            class="mt-0.5 h-6 w-6 shrink-0"
+            :class="
+              maintenanceStatus.active
+                ? 'text-error-600'
+                : maintenanceStatus.upcoming
+                  ? 'text-warning-600'
+                  : 'text-success-600'
+            "
+          />
+          <div class="min-w-0 flex-1">
+            <p class="text-body-sm font-semibold text-secondary-900">
+              <template v-if="maintenanceStatus.active">
+                Maintenance is ON ({{ maintenanceStatus.mode === 'manual' ? 'manual' : 'scheduled' }})
+              </template>
+              <template v-else-if="maintenanceStatus.upcoming">Maintenance scheduled</template>
+              <template v-else>System is online</template>
+            </p>
+            <p class="mt-1 text-body-sm text-secondary-600">
+              <template v-if="maintenanceStatus.active && maintenanceStatus.mode === 'manual'">
+                Only Super Admins can sign in. It stays on until you switch it off.
+              </template>
+              <template v-else-if="maintenanceStatus.active">
+                Only Super Admins can sign in. Ends automatically at {{ formatMaintenanceTime(maintenanceStatus.ends_at) }}.
+              </template>
+              <template v-else-if="maintenanceStatus.upcoming">
+                From {{ formatMaintenanceTime(maintenanceStatus.starts_at) }} to
+                {{ formatMaintenanceTime(maintenanceStatus.ends_at) }}, only Super Admins will be able to sign in.
+              </template>
+              <template v-else>Everyone can sign in and use the system.</template>
+            </p>
+            <p v-if="maintenanceSettings.updated_at" class="mt-2 text-caption text-secondary-500">
+              Last changed {{ formatMaintenanceTime(maintenanceSettings.updated_at) }}
+              <template v-if="maintenanceSettings.updated_by">by {{ maintenanceSettings.updated_by }}</template>
+            </p>
+          </div>
+        </div>
+
+        <!-- Manual maintenance -->
+        <AdminSectionCard
+          title="Manual maintenance"
+          subtitle="Switch maintenance on right now. It stays on until you switch it off."
+        >
+          <label
+            class="flex cursor-pointer items-start gap-3 rounded-xl border-2 p-4 transition"
+            :class="
+              maintenanceForm.manual_enabled
+                ? 'border-error-400 bg-error-50'
+                : 'border-secondary-200 hover:border-secondary-300'
+            "
+          >
+            <input
+              v-model="maintenanceForm.manual_enabled"
+              type="checkbox"
+              class="mt-0.5 h-4 w-4 rounded border-secondary-300 text-accent-600 focus:ring-accent-500"
+            />
+            <span class="min-w-0">
+              <span class="block text-body-sm font-semibold text-secondary-900">Turn on maintenance mode now</span>
+              <span class="block text-caption text-secondary-500">
+                Users who are signed in are sent to the maintenance page on their next action. Super Admins keep full access; other admin roles are blocked too.
+              </span>
+            </span>
+          </label>
+        </AdminSectionCard>
+
+        <!-- Scheduled maintenance -->
+        <AdminSectionCard
+          title="Scheduled maintenance"
+          subtitle="Set a window. Maintenance turns on at the start time and off at the end time, by itself."
+        >
+          <div class="admin-form-section space-y-4">
+            <label
+              class="flex cursor-pointer items-start gap-3 rounded-xl border-2 p-4 transition"
+              :class="
+                maintenanceForm.scheduled_enabled
+                  ? 'border-accent-500 bg-accent-50'
+                  : 'border-secondary-200 hover:border-secondary-300'
+              "
+            >
+              <input
+                v-model="maintenanceForm.scheduled_enabled"
+                type="checkbox"
+                class="mt-0.5 h-4 w-4 rounded border-secondary-300 text-accent-600 focus:ring-accent-500"
+              />
+              <span class="min-w-0">
+                <span class="block text-body-sm font-semibold text-secondary-900">Use a scheduled window</span>
+                <span class="block text-caption text-secondary-500">
+                  Users see a notice about the upcoming window before it starts.
+                </span>
+              </span>
+            </label>
+
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div>
+                <label class="admin-label">
+                  Starts <span v-if="maintenanceForm.scheduled_enabled" class="text-error-600">*</span>
+                </label>
+                <input
+                  v-model="maintenanceForm.scheduled_start"
+                  type="datetime-local"
+                  class="admin-field"
+                  :disabled="!maintenanceForm.scheduled_enabled"
+                />
+              </div>
+              <div>
+                <label class="admin-label">
+                  Ends <span v-if="maintenanceForm.scheduled_enabled" class="text-error-600">*</span>
+                </label>
+                <input
+                  v-model="maintenanceForm.scheduled_end"
+                  type="datetime-local"
+                  class="admin-field"
+                  :disabled="!maintenanceForm.scheduled_enabled"
+                  :min="maintenanceForm.scheduled_start || undefined"
+                />
+              </div>
+            </div>
+            <p class="admin-hint">
+              Times are in your browser's time zone ({{ browserTimeZone }}).
+              <template v-if="maintenanceDuration">Window length: {{ maintenanceDuration }}.</template>
+            </p>
+            <p v-if="maintenanceError" class="text-body-sm text-error-600">{{ maintenanceError }}</p>
+          </div>
+        </AdminSectionCard>
+
+        <!-- What users see -->
+        <AdminSectionCard
+          title="What users see"
+          subtitle="Shown on the maintenance page and when someone tries to sign in."
+        >
+          <div class="admin-form-section space-y-4">
+            <div>
+              <label class="admin-label">Message</label>
+              <textarea
+                v-model="maintenanceForm.message"
+                rows="3"
+                maxlength="1000"
+                class="admin-field"
+                placeholder="We are performing scheduled maintenance. Please check back shortly."
+              />
+              <p class="admin-hint mt-1">{{ (maintenanceForm.message || '').length }}/1000</p>
+            </div>
+            <label
+              class="flex cursor-pointer items-start gap-3 rounded-xl border-2 p-4 transition"
+              :class="
+                maintenanceForm.allow_public_profiles
+                  ? 'border-accent-500 bg-accent-50'
+                  : 'border-secondary-200 hover:border-secondary-300'
+              "
+            >
+              <input
+                v-model="maintenanceForm.allow_public_profiles"
+                type="checkbox"
+                class="mt-0.5 h-4 w-4 rounded border-secondary-300 text-accent-600 focus:ring-accent-500"
+              />
+              <span class="min-w-0">
+                <span class="block text-body-sm font-semibold text-secondary-900">Keep public profiles online</span>
+                <span class="block text-caption text-secondary-500">
+                  People who tap an NFC card can still see the card owner's profile. Turn off to show the maintenance page there too.
+                </span>
+              </span>
+            </label>
+          </div>
+        </AdminSectionCard>
+
+        <!-- Actions -->
+        <div class="flex justify-end">
+          <button
+            type="submit"
+            :disabled="savingMaintenance"
+            class="admin-btn admin-btn--primary"
+          >
+            <Icon
+              v-if="savingMaintenance"
+              name="heroicons:arrow-path"
+              class="h-4 w-4 animate-spin"
+            />
+            <Icon v-else name="heroicons:check" class="h-4 w-4" />
+            {{ savingMaintenance ? 'Saving…' : 'Save maintenance settings' }}
+          </button>
+        </div>
+      </form>
+    </div>
+
     <!-- Legal document preview dialog -->
     <Teleport to="body">
       <Transition name="admin-fade">
@@ -1508,8 +1713,154 @@ const mainTabs = [
   { id: 'legal', name: 'Legal Documents', icon: 'heroicons:scale' },
   { id: 'payment', name: 'Payment Settings', icon: 'heroicons:credit-card' },
   { id: 'email', name: 'Email Settings', icon: 'heroicons:envelope' },
+  { id: 'maintenance', name: 'Maintenance', icon: 'heroicons:wrench-screwdriver' },
 ];
-const activeMainTab = ref('general');
+const route = useRoute();
+const activeMainTab = ref(
+  mainTabs.some((t) => t.id === route.query.tab) ? route.query.tab : 'general'
+);
+
+// ================= MAINTENANCE MODE =================
+// Manual switch + scheduled window. While active only Super Admins can sign in.
+// Times are edited as <input type="datetime-local"> (browser time zone) and
+// sent to the API as ISO strings; the API stores them in UTC.
+const maintenanceSettings = reactive({ updated_at: null, updated_by: null });
+const maintenanceStatus = reactive({ active: false, mode: null, upcoming: false, starts_at: null, ends_at: null });
+const maintenanceForm = reactive({
+  manual_enabled: false,
+  scheduled_enabled: false,
+  scheduled_start: '',
+  scheduled_end: '',
+  message: '',
+  allow_public_profiles: true,
+});
+const savingMaintenance = ref(false);
+const maintenanceError = ref('');
+const browserTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'local time';
+
+// ISO (UTC) -> "YYYY-MM-DDTHH:mm" in the browser's time zone
+const isoToLocalInput = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+const localInputToIso = (value) => {
+  if (!value) return null;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+};
+const formatMaintenanceTime = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+};
+const maintenanceDuration = computed(() => {
+  if (!maintenanceForm.scheduled_enabled) return '';
+  const start = new Date(maintenanceForm.scheduled_start);
+  const end = new Date(maintenanceForm.scheduled_end);
+  const mins = Math.round((end - start) / 60000);
+  if (!Number.isFinite(mins) || mins <= 0) return '';
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return [h ? `${h}h` : '', m ? `${m}m` : ''].filter(Boolean).join(' ');
+});
+
+const applyMaintenanceResponse = (data) => {
+  if (!data) return;
+  const s = data.settings || {};
+  Object.assign(maintenanceForm, {
+    manual_enabled: !!s.manual_enabled,
+    scheduled_enabled: !!s.scheduled_enabled,
+    scheduled_start: isoToLocalInput(s.scheduled_start),
+    scheduled_end: isoToLocalInput(s.scheduled_end),
+    message: s.message || '',
+    allow_public_profiles: s.allow_public_profiles !== false,
+  });
+  maintenanceSettings.updated_at = s.updated_at || null;
+  maintenanceSettings.updated_by = s.updated_by || null;
+  Object.assign(maintenanceStatus, data.status || {});
+};
+
+const loadMaintenanceSettings = async () => {
+  try {
+    const response = await $api.get('/admin/system-settings/maintenance');
+    if (response.success) applyMaintenanceResponse(response.data);
+  } catch (e) {
+    console.error('Failed to load maintenance settings:', e);
+  }
+};
+
+const submitMaintenanceSettings = async () => {
+  savingMaintenance.value = true;
+  try {
+    const response = await $api.post('/admin/system-settings/maintenance', {
+      manual_enabled: maintenanceForm.manual_enabled,
+      scheduled_enabled: maintenanceForm.scheduled_enabled,
+      scheduled_start: maintenanceForm.scheduled_enabled ? localInputToIso(maintenanceForm.scheduled_start) : null,
+      scheduled_end: maintenanceForm.scheduled_enabled ? localInputToIso(maintenanceForm.scheduled_end) : null,
+      message: maintenanceForm.message,
+      allow_public_profiles: maintenanceForm.allow_public_profiles,
+    });
+    if (response.success) {
+      applyMaintenanceResponse(response.data);
+      $toast.success(
+        maintenanceStatus.active
+          ? 'Maintenance mode is on. Only Super Admins can sign in.'
+          : maintenanceStatus.upcoming
+            ? 'Maintenance scheduled'
+            : 'Maintenance settings saved'
+      );
+    }
+  } catch (e) {
+    maintenanceError.value = e?.data?.message || 'Failed to save maintenance settings';
+    $toast.error(maintenanceError.value);
+  } finally {
+    savingMaintenance.value = false;
+  }
+};
+
+const saveMaintenanceSettings = () => {
+  maintenanceError.value = '';
+  if (maintenanceForm.scheduled_enabled) {
+    if (!maintenanceForm.scheduled_start || !maintenanceForm.scheduled_end) {
+      maintenanceError.value = 'Pick both a start and an end time.';
+      return;
+    }
+    if (new Date(maintenanceForm.scheduled_end) <= new Date(maintenanceForm.scheduled_start)) {
+      maintenanceError.value = 'The end time must be after the start time.';
+      return;
+    }
+    if (new Date(maintenanceForm.scheduled_end) <= new Date()) {
+      maintenanceError.value = 'The end time is already in the past.';
+      return;
+    }
+  }
+
+  // Turning manual maintenance on locks everyone else out immediately — confirm it.
+  const turningOnNow =
+    maintenanceForm.manual_enabled && !(maintenanceStatus.active && maintenanceStatus.mode === 'manual');
+  const scheduleStartsNow =
+    maintenanceForm.scheduled_enabled &&
+    !maintenanceStatus.active &&
+    new Date(maintenanceForm.scheduled_start) <= new Date();
+
+  if (turningOnNow || scheduleStartsNow) {
+    askConfirm(
+      {
+        title: 'Turn on maintenance mode now?',
+        message: 'Everyone except Super Admins (including other admin roles) will be signed out of the app and blocked from signing in until maintenance ends.',
+        confirmLabel: 'Turn on',
+        tone: 'danger',
+      },
+      submitMaintenanceSettings
+    );
+    return;
+  }
+  submitMaintenanceSettings();
+};
 
 // ================= APPEARANCE (SYSTEM THEME) =================
 // Admin-only, system-wide colour theme. Applied to every visitor — end users
@@ -2319,6 +2670,7 @@ onMounted(async () => {
   await checkPdfStatus("privacy");
   await loadPaymentSettings();
   await loadEmailSettings();
+  await loadMaintenanceSettings();
 });
 
 onBeforeRouteLeave(async (to, from) => {

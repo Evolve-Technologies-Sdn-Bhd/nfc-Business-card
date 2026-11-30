@@ -164,6 +164,7 @@
 </template>
 
 <script setup>
+import { textBoxCss, ensureCardFonts } from "~/utils/cardDesign";
 import { computed, ref, watch } from "vue";
 
 const props = defineProps({
@@ -222,12 +223,6 @@ const website = computed(() => {
 // ── Template layout (positions set in the admin card designer) ──────────
 // Elements are stored in mm relative to the card's trim edge; they are drawn
 // as percentages of the card so the preview matches at any width.
-const PT_TO_MM = 0.352778;
-const FONT_STACKS = {
-  helvetica: "Helvetica, Arial, sans-serif",
-  times: "'Times New Roman', Times, serif",
-  courier: "'Courier New', Courier, monospace",
-};
 const FIELD_PLACEHOLDERS = {
   name: "Your name",
   position: "Job title",
@@ -281,18 +276,17 @@ function boxStyle(el) {
   };
 }
 
+// Same text rules as the card designer; font size in mm as a share of card
+// width, via container query units.
 function textStyle(el) {
-  // Font size in mm as a share of card width, via container query units.
-  const sizeMm = (el.fontSize || 10) * PT_TO_MM;
-  return {
-    fontFamily: FONT_STACKS[el.fontFamily] || FONT_STACKS.helvetica,
-    fontSize: (sizeMm / layoutSize.value.w) * 100 + "cqw",
-    fontWeight: el.fontWeight === "bold" ? 700 : 400,
-    color: el.color || "#1c1a15",
-    textAlign: el.align || "left",
-    lineHeight: el.lineHeight || 1.2,
-  };
+  return textBoxCss(el, (mm) => (mm / layoutSize.value.w) * 100 + "cqw");
 }
+
+watch(
+  () => [frontLayout.value, backLayout.value],
+  (lists) => ensureCardFonts(lists.flat().filter(Boolean).map((el) => el.fontFamily)),
+  { immediate: true }
+);
 
 const designLabel = computed(() => {
   if (props.designMethod === "custom") return hasDesign.value ? "Your own upload" : "Custom (not uploaded)";

@@ -976,6 +976,103 @@ class AdminSystemSettingsController extends Controller
     }
 
     /**
+     * Get maintenance mode settings plus the live status.
+     */
+    public function getMaintenanceSettings(\App\Services\MaintenanceService $maintenance)
+    {
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'settings' => $maintenance->settings(),
+                'status' => $maintenance->publicStatus(),
+            ],
+        ]);
+    }
+
+    /**
+     * Save maintenance mode settings.
+     * Times arrive as ISO-8601 strings (with offset) and are stored in UTC.
+     */
+    public function saveMaintenanceSettings(Request $request, \App\Services\MaintenanceService $maintenance)
+    {
+        $validator = Validator::make($request->all(), [
+            'manual_enabled' => 'required|boolean',
+            'scheduled_enabled' => 'required|boolean',
+            'scheduled_start' => 'nullable|required_if:scheduled_enabled,true|date',
+            'scheduled_end' => 'nullable|required_if:scheduled_enabled,true|date|after:scheduled_start',
+            'message' => 'nullable|string|max:1000',
+            'allow_public_profiles' => 'required|boolean',
+        ], [
+            'scheduled_start.required_if' => 'Pick a start time for the scheduled maintenance.',
+            'scheduled_end.required_if' => 'Pick an end time for the scheduled maintenance.',
+            'scheduled_end.after' => 'The end time must be after the start time.',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => $validator->errors()->first(),
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $data = $validator->validated();
+
+        if ($data['scheduled_enabled'] && \Carbon\Carbon::parse($data['scheduled_end'])->isPast()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'The scheduled end time is already in the past.',
+                'errors' => ['scheduled_end' => ['The scheduled end time is already in the past.']],
+            ], 422);
+        }
+
+        foreach (['scheduled_start', 'scheduled_end'] as $key) {
+            $data[$key] = !empty($data[$key])
+                ? \Carbon\Carbon::parse($data[$key])->utc()->toIso8601String()
+                : null;
+        }
+        $data['message'] = trim((string) ($data['message'] ?? '')) ?: \App\Services\MaintenanceService::DEFAULT_MESSAGE;
+
+        try {
+            $settings = $maintenance->save($data, $request->user());
+
+            Log::info('Maintenance settings updated', [
+                'by' => $request->user()?->id,
+                'manual_enabled' => $settings['manual_enabled'],
+                'scheduled_enabled' => $settings['scheduled_enabled'],
+                'scheduled_start' => $settings['scheduled_start'],
+                'scheduled_end' => $settings['scheduled_end'],
+            ]);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Maintenance settings saved',
+                'data' => [
+                    'settings' => $settings,
+                    'status' => $maintenance->publicStatus(),
+                ],
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Failed to save maintenance settings: ' . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to save maintenance settings',
+            ], 500);
+        }
+    }
+
+    /**
+     * Public maintenance status (no auth).
+     */
+    public function publicMaintenanceStatus(\App\Services\MaintenanceService $maintenance)
+    {
+        return response()->json([
+            'success' => true,
+            'data' => $maintenance->publicStatus(),
+        ]);
+    }
+
+    /**
      * Public brand info endpoint (for non-admin pages like login/home)
      * Also exposes the admin-controlled system theme so every visitor
      * (authenticated or not) applies the same palette.

@@ -132,6 +132,7 @@ class CardTemplateController extends Controller
             'card_size' => 'nullable|string|max:20',
             'front_layout' => 'nullable|json',
             'back_layout' => 'nullable|json',
+            'card_design_id' => 'nullable|integer|exists:card_designs,id',
         ]);
 
         try {
@@ -183,6 +184,15 @@ class CardTemplateController extends Controller
                 'processing_status' => 'completed', // Immediately completed
                 'created_by' => auth()->id(),
             ]);
+
+            // A design drives at most one template.
+            if ($request->filled('card_design_id')) {
+                CardTemplate::where('card_design_id', (int) $request->card_design_id)
+                    ->where('id', '!=', $template->id)
+                    ->update(['card_design_id' => null]);
+                $template->card_design_id = (int) $request->card_design_id;
+                $template->save();
+            }
             Log::info('Step 3 COMPLETE: Database record created', ['template_id' => $template->id]);
 
             // Step 4: Send response
@@ -609,6 +619,12 @@ class CardTemplateController extends Controller
             'sort_order' => 'nullable|integer',
             'front_image' => 'nullable|image|max:10240',
             'back_image' => 'nullable|image|max:10240',
+            'card_size' => 'nullable|string|max:20',
+            'front_layout' => 'nullable|json',
+            'back_layout' => 'nullable|json',
+            'clear_back' => 'nullable',
+            // Send an empty value to unlink the template from its design.
+            'card_design_id' => 'nullable|integer|exists:card_designs,id',
         ]);
 
         $updateData = $request->only([
@@ -624,6 +640,26 @@ class CardTemplateController extends Controller
         }
         if ($request->has('is_hidden')) {
             $updateData['is_hidden'] = filter_var($request->is_hidden, FILTER_VALIDATE_BOOLEAN);
+        }
+        if ($request->filled('card_size')) {
+            $updateData['card_size'] = $request->card_size;
+        }
+        foreach (['front_layout', 'back_layout'] as $key) {
+            if ($request->has($key)) {
+                $updateData[$key] = $request->filled($key) ? json_decode($request->input($key), true) : null;
+            }
+        }
+        if ($request->has('card_design_id')) {
+            $designId = $request->filled('card_design_id') ? (int) $request->card_design_id : null;
+            if ($designId) {
+                CardTemplate::where('card_design_id', $designId)->where('id', '!=', $template->id)
+                    ->update(['card_design_id' => null]);
+            }
+            $updateData['card_design_id'] = $designId;
+        }
+        if (filter_var($request->input('clear_back'), FILTER_VALIDATE_BOOLEAN) && ! $request->hasFile('back_image')) {
+            $updateData['back_image_url'] = null;
+            $updateData['original_back_url'] = null;
         }
 
         try {

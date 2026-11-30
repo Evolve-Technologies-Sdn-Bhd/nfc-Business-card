@@ -352,9 +352,31 @@ class ProfileController extends Controller
                 }
             } else {
                 $nfcCard = $user->nfcCards()->first();
-                if (!$nfcCard) {
-                    throw new \Exception('No NFC card found');
-                }
+                // May be null: an end user uploading during their first order has no card yet.
+            }
+
+            // No card yet (first order): just store the file and return its URL.
+            // The onboarding flow sends that URL back as `companyLogo` when the order is saved.
+            if (!$nfcCard) {
+                $uploadResult = $this->fileUploadService->uploadCompanyLogo(
+                    $request->file('logo'),
+                    $user->id
+                );
+                DB::commit();
+
+                Log::info('Company logo stored before card exists', [
+                    'user_id' => $user->id,
+                    'path' => $uploadResult['path'],
+                ]);
+
+                return response()->json([
+                    'success' => true,
+                    'message' => 'Company logo uploaded successfully',
+                    'data' => [
+                        'url' => $uploadResult['url'],
+                        'size' => $uploadResult['size'],
+                    ]
+                ]);
             }
 
             // Get or create landing page
