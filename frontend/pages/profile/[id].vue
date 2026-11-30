@@ -1135,7 +1135,7 @@
                   </div>
                   
                   <!-- Company Description -->
-                  <p
+                  <div class="user-text"
                     v-if="company.description && isFieldVisible('companyTeam', 'companyDescription')"
                     :style="{
                       color: responsive.textMuted,
@@ -1143,7 +1143,7 @@
                       lineHeight: '1.6',
                       marginBottom: '12px',
                     }"
-                    v-html="company.description"
+                    v-html="formatUserText(company.description)"
                   />
                   <!-- Company Video (Business plan; YouTube/Vimeo) -->
                   <ProfileVideo
@@ -1390,19 +1390,18 @@
             
             <!-- About Me Sub-section -->
             <div v-if="hasAboutData" :style="{ marginBottom: (showEducationSection || showAwardsSection) ? '30px' : '0' }">
-              <p
+              <div
+                class="user-text"
                 v-if="profile.bio && isFieldVisible('profileAchievements', 'bio')"
                 :style="{
                   color: responsive.textPrimary,
                   lineHeight: '1.8',
-                  whiteSpace: 'normal',
                   overflowWrap: 'break-word',
                   fontSize: responsive.bodySize,
                   marginBottom: stats.length > 0 ? (isMobile ? '20px' : '30px') : '0',
                 }"
-              >
-                {{ profile.bio }}
-              </p>
+                v-html="formatUserText(profile.bio)"
+              />
               <!-- Introduction Video (Premium/Business; YouTube/Vimeo) -->
               <ProfileVideo
                 v-if="introVideoEmbed"
@@ -2681,7 +2680,7 @@
                     </span>
                   </div>
                   
-                  <p v-if="project.description" :style="{ color: responsive.textMuted, fontSize: responsive.bodySize, lineHeight: '1.7', marginBottom: '16px', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }" v-html="project.description" />
+                  <p v-if="project.description" :style="{ color: responsive.textMuted, fontSize: responsive.bodySize, lineHeight: '1.7', marginBottom: '16px', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }" >{{ userTextPlain(project.description) }}</p>
                 
                 <!-- Skills Used -->
                 <div
@@ -2886,7 +2885,7 @@
                     <span :style="{ color: responsive.textPrimary, fontSize: responsive.smallSize, fontWeight: 500 }">{{ post.author_name }}</span>
                   </div>
                   
-                  <p v-if="post.excerpt || post.description" :style="{ color: responsive.textMuted, fontSize: responsive.bodySize, lineHeight: '1.7', marginBottom: '16px', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }" v-html="post.excerpt || post.description" />
+                  <p v-if="post.excerpt || post.description" :style="{ color: responsive.textMuted, fontSize: responsive.bodySize, lineHeight: '1.7', marginBottom: '16px', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }" >{{ userTextPlain(post.excerpt || post.description) }}</p>
                   
                   <!-- Tags -->
                   <div v-if="post.tags && post.tags.length > 0 && isFieldVisible('blog', 'blogTags')" :style="{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '16px' }">
@@ -3681,14 +3680,14 @@
             <Icon name="heroicons:document-text" class="w-4 h-4" aria-hidden="true" />
             Description
           </h4>
-          <p :style="{ 
+          <div class="user-text" :style="{ 
             color: responsive.textMuted, 
             fontSize: '15px', 
             lineHeight: '1.7',
             padding: '16px',
             background: 'rgba(255, 255, 255, 0.05)',
             borderRadius: '12px',
-          }" v-html="selectedService.description"></p>
+          }" v-html="formatUserText(selectedService.description)"></div>
         </div>
 
         <!-- Features -->
@@ -3956,7 +3955,7 @@
 
           <!-- Description -->
           <div v-if="selectedProject.description" :style="{ marginBottom: '24px' }">
-            <p :style="{ color: responsive.textMuted, fontSize: '15px', lineHeight: '1.8' }" v-html="selectedProject.description"></p>
+            <div class="user-text" :style="{ color: responsive.textMuted, fontSize: '15px', lineHeight: '1.8' }" v-html="formatUserText(selectedProject.description)"></div>
           </div>
 
           <!-- Gallery -->
@@ -4207,10 +4206,10 @@
                 fontSize: responsive.bodySize,
                 lineHeight: '1.8',
                 marginBottom: '32px',
-                whiteSpace: 'pre-wrap' // Preserve newlines if not HTML, but v-html handles HTML
+                // Paragraphs come from formatUserText (no pre-wrap: it would double the spacing).
             }"
-            class="rich-text-content"
-            v-html="selectedBlog.content || selectedBlog.description"
+            class="rich-text-content user-text"
+            v-html="formatUserText(selectedBlog.content || selectedBlog.description)"
           />
 
           <!-- Tags -->

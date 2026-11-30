@@ -3197,3 +3197,14 @@ html {
   .legal-doc-view aside { display: none !important; }
   .legal-prose { font-size: 11pt; }
 }
+
+/* Owner-written long text on public profiles (bio, descriptions, blog posts).
+   formatUserText() turns blank lines into <p> and single breaks into <br>. */
+.user-text p { margin: 0; }
+.user-text p + p { margin-top: 0.85em; }
+.user-text ul, .user-text ol { margin: 0.5em 0 0.85em; padding-left: 1.3em; }
+.user-text ul { list-style: disc; }
+.user-text ol { list-style: decimal; }
+.user-text li { margin: 0.25em 0; }
+.user-text a { text-decoration: underline; text-underline-offset: 3px; }
+.user-text strong, .user-text b { font-weight: 700; }
