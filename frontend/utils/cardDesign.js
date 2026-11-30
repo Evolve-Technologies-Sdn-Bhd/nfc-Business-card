@@ -1,3 +1,4 @@
+import { SAMPLE_LOGO_URL } from './cardSampleData';
 // utils/cardDesign.js
 // Shared maths for card text: fonts, rich text, and drawing a text element the
 // same way in the DOM (designer, template previews) and on a canvas (template
@@ -332,9 +333,10 @@ export async function renderCardFace({ background, layout, data = {}, size, pxPe
   await loadFontsFor(list);
   for (const el of list) {
     if (el.type === 'image') {
-      if (el.field !== 'logo' || !data.logo) continue;
+      if (el.field !== 'logo') continue;
       try {
-        const img = await loadImg(data.logo);
+        // No logo of their own: print the system (NFCGo) logo, never a gap.
+        const img = await loadImg(data.logo || SAMPLE_LOGO_URL);
         const w = el.w * pxPerMm;
         const h = el.h * pxPerMm;
         ctx.save();

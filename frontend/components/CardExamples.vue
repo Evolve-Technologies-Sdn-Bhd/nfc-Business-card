@@ -165,6 +165,7 @@
 
 <script setup>
 import { textBoxCss, ensureCardFonts } from "~/utils/cardDesign";
+import { SAMPLE_LOGO_URL } from "~/utils/cardSampleData";
 import { computed, ref, watch } from "vue";
 
 const props = defineProps({
@@ -201,7 +202,8 @@ watch(
   () => props.cardInfo?.companyLogo,
   (logo, _old, onCleanup) => {
     if (!logo) {
-      logoSrc.value = null;
+      // No logo uploaded yet: show the system logo in its place.
+      logoSrc.value = SAMPLE_LOGO_URL;
     } else if (typeof logo === "string") {
       logoSrc.value = logo;
     } else if (typeof Blob !== "undefined" && logo instanceof Blob) {

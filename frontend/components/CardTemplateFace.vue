@@ -53,7 +53,8 @@ const layout = computed(() => {
 });
 
 const source = computed(() => props.data || SAMPLE_CARD_DATA);
-const logo = computed(() => (props.data ? props.data.logo : SAMPLE_LOGO_URL) || "");
+// Customer data without a logo falls back to the system logo too.
+const logo = computed(() => (props.data && props.data.logo) || SAMPLE_LOGO_URL);
 
 // Only data-bound elements are drawn: fixed text/images are already part of
 // the template artwork (see card-designer.vue), so drawing them would double up.
