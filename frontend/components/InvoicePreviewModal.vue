@@ -69,12 +69,26 @@
             <div class="flex-1 overflow-hidden rounded-lg border border-secondary-200" style="min-height: 28rem;">
               <iframe
                 v-if="previewUrl"
+                ref="frameEl"
                 :src="previewUrl"
                 class="h-full w-full"
+                style="min-height: 28rem"
                 frameborder="0"
                 title="Invoice preview"
               ></iframe>
-              <div v-else class="flex h-full min-h-[28rem] items-center justify-center bg-secondary-50">
+              <div
+                v-else-if="previewError"
+                class="flex h-full min-h-[28rem] flex-col items-center justify-center gap-3 bg-secondary-50 px-6 text-center"
+              >
+                <Icon name="heroicons:exclamation-triangle" class="h-8 w-8 text-amber-500" />
+                <p class="text-body text-secondary-700">{{ previewError }}</p>
+                <button type="button" class="admin-btn admin-btn--outline" @click="loadPreview">
+                  <Icon name="heroicons:arrow-path" class="h-4 w-4" />
+                  Try again
+                </button>
+              </div>
+              <div v-else class="flex h-full min-h-[28rem] items-center justify-center gap-2 bg-secondary-50">
+                <Icon name="heroicons:arrow-path" class="h-4 w-4 animate-spin text-secondary-400" />
                 <p class="text-body text-secondary-500">Loading preview…</p>
               </div>
             </div>
@@ -119,7 +133,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onBeforeUnmount } from 'vue';
+import { ref, watch, onBeforeUnmount } from 'vue';
 import { useInvoices } from '~/composables/useInvoices';
 
 const props = defineProps({
@@ -136,7 +150,7 @@ const props = defineProps({
 const emit = defineEmits(['close']);
 
 const {
-  getPreviewUrl,
+  fetchInvoicePdf,
   downloadInvoice,
   formatCurrency,
   formatDate,
@@ -144,7 +158,9 @@ const {
 } = useInvoices();
 
 const downloading = ref(false);
-const previewUrl = computed(() => (props.invoice ? getPreviewUrl(props.invoice) : null));
+const previewUrl = ref(null);
+const previewError = ref('');
+const frameEl = ref(null);
 
 const statusTone = (status) => {
   switch (status) {
@@ -163,6 +179,24 @@ const statusTone = (status) => {
   }
 };
 
+const releasePreview = () => {
+  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value);
+  previewUrl.value = null;
+};
+
+// Load the PDF with the bearer token and show it through a blob URL.
+const loadPreview = async () => {
+  if (!props.invoice) return;
+  releasePreview();
+  previewError.value = '';
+  try {
+    const blob = await fetchInvoicePdf(props.invoice, { inline: true });
+    previewUrl.value = URL.createObjectURL(blob);
+  } catch (error) {
+    previewError.value = error?.message || 'The invoice preview could not be loaded.';
+  }
+};
+
 const close = () => {
   emit('close');
 };
@@ -172,35 +206,50 @@ const handleDownload = async () => {
   downloading.value = true;
   try {
     await downloadInvoice(props.invoice);
+  } catch (_) {
+    // downloadInvoice already showed the reason.
   } finally {
     downloading.value = false;
   }
 };
 
 const handlePrint = () => {
-  if (previewUrl.value) {
-    window.open(previewUrl.value, '_blank');
+  const frameWindow = frameEl.value?.contentWindow;
+  try {
+    frameWindow.focus();
+    frameWindow.print();
+  } catch (_) {
+    // Some PDF viewers block scripted printing; open the PDF so the browser can print it.
+    if (previewUrl.value) window.open(previewUrl.value, '_blank');
   }
 };
 
 let escapeHandler = null;
 
 watch(
-  () => props.show,
-  (newValue) => {
-    if (newValue) {
-      escapeHandler = (e) => {
-        if (e.key === 'Escape') close();
-      };
-      document.addEventListener('keydown', escapeHandler);
-    } else if (escapeHandler) {
-      document.removeEventListener('keydown', escapeHandler);
-      escapeHandler = null;
+  () => [props.show, props.invoice?.id],
+  ([visible]) => {
+    if (visible) {
+      loadPreview();
+      if (!escapeHandler) {
+        escapeHandler = (e) => {
+          if (e.key === 'Escape') close();
+        };
+        document.addEventListener('keydown', escapeHandler);
+      }
+    } else {
+      releasePreview();
+      if (escapeHandler) {
+        document.removeEventListener('keydown', escapeHandler);
+        escapeHandler = null;
+      }
     }
-  }
+  },
+  { immediate: true }
 );
 
 onBeforeUnmount(() => {
+  releasePreview();
   if (escapeHandler) document.removeEventListener('keydown', escapeHandler);
 });
 </script>

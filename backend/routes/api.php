@@ -131,6 +131,8 @@ Route::post('/links/{link}/click', [LinkController::class, 'trackPublicClick'])-
 // Public "Message" action on a profile (contact_form feature). Tight limit: it e-mails the owner.
 Route::post('/nfc-cards/{nfcCard}/contact', [NfcCardController::class, 'submitContactForm'])->middleware('throttle:5,1');
 Route::post('/analytics/track', [AnalyticsController::class, 'track'])->middleware('throttle:30,1'); // 30 writes per minute
+// Profile page events (view with arrival source, contact clicks, vCard, share).
+Route::post('/profile-events', [\App\Http\Controllers\Api\ProfileEventController::class, 'store'])->middleware('throttle:60,1');
 Route::post('/nfc/tap/{nfcId}', [NfcController::class, 'tap'])->middleware('throttle:30,1'); // 30 writes per minute
 
 // Business plan enquiries (public — homepage + plan selection forms)
@@ -226,6 +228,8 @@ Route::middleware(['auth:sanctum', EnsureEmailIsVerifiedWithGrace::class])->grou
     Route::get('/business/team-members', [ProfileController::class, 'getBusinessTeamMembers']);
 
     // Analytics
+    // Profile analytics dashboard (own cards; team cards for Business owners/admins)
+    Route::get('/analytics/summary', [AnalyticsController::class, 'summary']);
     Route::get('/analytics/overview', [AnalyticsController::class, 'overview']);
     Route::get('/analytics/profile', [AnalyticsController::class, 'profileAnalytics']);
     Route::get('/analytics/nfc/{tag}', [AnalyticsController::class, 'nfcAnalytics']);
@@ -367,13 +371,10 @@ Route::middleware(['auth:sanctum', EnsureEmailIsVerifiedWithGrace::class])->grou
         Route::post('/download-by-order', [InvoiceController::class, 'downloadByOrderId']);
         Route::get('/{invoice}', [InvoiceController::class, 'show']);
         Route::get('/{invoice}/preview', [InvoiceController::class, 'preview']);
+        // Bearer-authenticated download for the portal (owner check in the controller).
+        Route::get('/{invoice}/download', [InvoiceController::class, 'download']);
         Route::post('/{invoice}/send-email', [InvoiceController::class, 'sendEmail']);
     });
-
-    // Invoice download with signed URL
-    Route::get('/invoices/{invoice}/download', [InvoiceController::class, 'download'])
-        ->name('invoices.download')
-        ->middleware('signed');
 
     // Profile Design Options (User - get available options)
     Route::get('/profile-design-options', [ProfileDesignController::class, 'index']);
@@ -643,6 +644,9 @@ Route::middleware(['auth:sanctum', 'admin', \App\Http\Middleware\LogActivity::cl
     Route::prefix('system-settings')->middleware('admin:system.settings')->group(function () {
         Route::get('/general', [\App\Http\Controllers\Api\Admin\AdminSystemSettingsController::class, 'getGeneralSettings']);
         Route::post('/general', [\App\Http\Controllers\Api\Admin\AdminSystemSettingsController::class, 'saveGeneralSettings']);
+        Route::get('/invoice', [\App\Http\Controllers\Api\Admin\AdminSystemSettingsController::class, 'getInvoiceSettings']);
+        Route::post('/invoice', [\App\Http\Controllers\Api\Admin\AdminSystemSettingsController::class, 'saveInvoiceSettings']);
+        Route::get('/invoice/preview', [\App\Http\Controllers\Api\Admin\AdminSystemSettingsController::class, 'previewInvoiceBranding']);
         Route::get('/payment', [\App\Http\Controllers\Api\Admin\AdminSystemSettingsController::class, 'getPaymentSettings']);
         Route::post('/payment', [\App\Http\Controllers\Api\Admin\AdminSystemSettingsController::class, 'savePaymentSettings']);
         Route::get('/email', [\App\Http\Controllers\Api\Admin\AdminSystemSettingsController::class, 'getEmailSettings']);
@@ -660,6 +664,12 @@ Route::middleware(['auth:sanctum', 'admin', \App\Http\Middleware\LogActivity::cl
         });
     });
 });
+
+// Emailed invoice links. These open from an inbox with no bearer token, so the
+// route is public and protected by the temporary URL signature instead.
+Route::get('/invoices/{invoice}/signed-download', [InvoiceController::class, 'signedDownload'])
+    ->name('invoices.download')
+    ->middleware(['signed', 'throttle:20,1']);
 
 // Public maintenance status (maintenance page, login page, upcoming-window banner)
 Route::get('/maintenance/status', [\App\Http\Controllers\Api\Admin\AdminSystemSettingsController::class, 'publicMaintenanceStatus']);

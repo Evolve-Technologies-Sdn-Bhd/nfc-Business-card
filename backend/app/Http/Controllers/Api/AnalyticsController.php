@@ -13,6 +13,90 @@ use Carbon\Carbon;
 
 class AnalyticsController extends Controller
 {
+    /**
+     * GET /api/analytics/summary — the profile analytics dashboard.
+     *
+     * Query: period=7d|30d|90d|12m|custom (from/to Y-m-d for custom),
+     *        granularity=day|week|month (default chosen from the range),
+     *        tz=IANA timezone of the viewer, card_id, employee_id (Business).
+     *
+     * Scope: the caller's own cards; Business owners and business admins also
+     * see the team's cards. Any card_id / employee_id outside that scope is 403.
+     */
+    public function summary(Request $request, \App\Services\AnalyticsSummaryService $summaryService)
+    {
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
+            'period' => 'nullable|in:7d,30d,90d,12m,custom',
+            'from' => 'required_if:period,custom|nullable|date_format:Y-m-d',
+            'to' => 'required_if:period,custom|nullable|date_format:Y-m-d|after_or_equal:from',
+            'granularity' => 'nullable|in:day,week,month',
+            'tz' => 'nullable|timezone',
+            'card_id' => 'nullable|integer',
+            'employee_id' => 'nullable|integer',
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'errors' => $validator->errors()], 422);
+        }
+
+        $user = $request->user();
+        $tz = $request->input('tz') ?: config('app.timezone', 'UTC');
+
+        $business = $user->canManageBusiness() ? $user->resolvedBusinessAccount() : null;
+        $scope = \App\Models\NfcCard::query()
+            ->where(function ($q) use ($user, $business) {
+                $q->where('user_id', $user->id);
+                if ($business) {
+                    $q->orWhere('business_account_id', $business->id)
+                        ->orWhere('user_id', $business->id)
+                        ->orWhereIn('user_id', $business->employees()->select('id'));
+                }
+            });
+
+        if ($request->filled('employee_id')) {
+            if (!$business) {
+                return response()->json(['success' => false, 'message' => 'Not allowed'], 403);
+            }
+            $scope->where('user_id', $request->integer('employee_id'));
+        }
+
+        $cards = $scope->orderBy('created_at')->get(['id', 'user_id', 'nfc_card_id', 'card_owner', 'is_digital', 'status', 'created_at']);
+
+        if ($request->filled('card_id')) {
+            $cards = $cards->where('id', $request->integer('card_id'))->values();
+            if ($cards->isEmpty()) {
+                return response()->json(['success' => false, 'message' => 'Card not found'], 403);
+            }
+        }
+
+        $period = $request->input('period', '30d');
+        $now = Carbon::now($tz);
+        [$from, $to] = match ($period) {
+            '7d' => [$now->copy()->subDays(6)->startOfDay(), $now->copy()->endOfDay()],
+            '90d' => [$now->copy()->subDays(89)->startOfDay(), $now->copy()->endOfDay()],
+            '12m' => [$now->copy()->subMonths(11)->startOfMonth(), $now->copy()->endOfDay()],
+            'custom' => [
+                Carbon::createFromFormat('Y-m-d', $request->input('from'), $tz)->startOfDay(),
+                Carbon::createFromFormat('Y-m-d', $request->input('to'), $tz)->endOfDay(),
+            ],
+            default => [$now->copy()->subDays(29)->startOfDay(), $now->copy()->endOfDay()],
+        };
+        if ($from->diffInDays($to) > 731) {
+            return response()->json(['success' => false, 'message' => 'Please choose a range of two years or less.'], 422);
+        }
+
+        $days = $from->diffInDays($to) + 1;
+        $granularity = $request->input('granularity') ?: ($days > 120 ? 'month' : ($days > 45 ? 'week' : 'day'));
+
+        return response()->json([
+            'success' => true,
+            'data' => $summaryService->summarize($cards, $from, $to, $tz, $granularity),
+            'scope' => [
+                'is_team' => (bool) $business,
+                'card_count' => $cards->count(),
+            ],
+        ]);
+    }
+
     public function track(Request $request)
     {
         $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
@@ -681,10 +765,8 @@ class AnalyticsController extends Controller
             ->whereBetween('created_at', [$startDate, $endDate])
             ->avg(DB::raw('COALESCE(JSON_EXTRACT(data, "$.duration"), 0)')) ?? 0;
         
-        // Default engagement time if no data
-        if ($avgEngagement == 0 && $currentTaps > 0) {
-            $avgEngagement = rand(15, 45); // Simulated average engagement
-        }
+        // Engagement time is only what visitors' events actually reported;
+        // it used to be filled with a random number when there was none.
 
         // Calculate performance score
         $performanceScore = $this->calculatePerformanceScore($currentTaps, $currentUniqueVisitors, $tapGrowth, $avgEngagement);
@@ -695,7 +777,7 @@ class AnalyticsController extends Controller
             'unique_visitors' => $currentUniqueVisitors,
             'visitor_growth' => $visitorGrowth,
             'avg_engagement' => round($avgEngagement, 1),
-            'engagement_growth' => $previousTaps > 0 ? rand(-5, 15) : 0, // Simulated for now
+            'engagement_growth' => null, // not measured (was a random number)
             'top_location' => $topLocation ? $topLocation['name'] ?? $topLocation->name ?? 'Unknown' : 'Unknown',
             'top_location_taps' => $topLocation ? $topLocation['taps'] ?? $topLocation->taps ?? 0 : 0,
             'performance_score' => $performanceScore,
@@ -789,7 +871,7 @@ class AnalyticsController extends Controller
                 $uniqueVisitors,
                 $topDevice ? ucfirst($topDevice->device_type) : 'N/A',
                 $topLocation ? $topLocation->city : 'N/A',
-                round(rand(15, 45), 1) . 's',
+                'Not measured',
             ];
         }
 

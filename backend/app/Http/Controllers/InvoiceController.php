@@ -91,17 +91,7 @@ class InvoiceController extends Controller
     {
         $user = Auth::user();
 
-        // Verify signature if using signed URLs
-        if (config('invoice.security.use_signed_urls', true)) {
-            if (!$request->hasValidSignature()) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Invalid or expired download link.',
-                ], 403);
-            }
-        }
-
-        // Check if user owns this invoice
+        // Bearer-authenticated portal download: ownership is the check.
         if ($invoice->user_id !== $user->id) {
             return response()->json([
                 'success' => false,
@@ -109,7 +99,36 @@ class InvoiceController extends Controller
             ], 403);
         }
 
-        return $this->invoiceService->downloadInvoice($invoice);
+        return $this->pdfResponse(fn () => $this->invoiceService->downloadInvoice($invoice), $invoice);
+    }
+
+    /**
+     * Download from an emailed link. The `signed` route middleware has already
+     * verified the temporary signature, which names this invoice.
+     */
+    public function signedDownload(Invoice $invoice)
+    {
+        return $this->pdfResponse(fn () => $this->invoiceService->downloadInvoice($invoice), $invoice);
+    }
+
+    /**
+     * Turn PDF rendering failures into a JSON error instead of a bare 500.
+     */
+    private function pdfResponse(callable $build, Invoice $invoice)
+    {
+        try {
+            return $build();
+        } catch (\Throwable $e) {
+            \Log::error('Invoice PDF could not be produced', [
+                'invoice_id' => $invoice->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'The invoice PDF could not be generated. Please try again or contact support.',
+            ], 500);
+        }
     }
 
     /**
@@ -127,7 +146,7 @@ class InvoiceController extends Controller
             ], 403);
         }
 
-        return $this->invoiceService->previewInvoice($invoice);
+        return $this->pdfResponse(fn () => $this->invoiceService->previewInvoice($invoice), $invoice);
     }
 
     /**

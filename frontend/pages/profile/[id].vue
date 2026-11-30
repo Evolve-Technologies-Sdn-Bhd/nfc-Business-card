@@ -2339,7 +2339,9 @@
                 :href="social.href"
                 :target="linkTarget"
                 :rel="linkTarget === '_blank' ? 'noopener noreferrer' : undefined"
-                @click="trackLinkClick(social)"
+                data-analytics-event="link_click"
+                :data-link-id="social.id || undefined"
+                :data-analytics-label="social.name || social.platform || undefined"
                 :style="{
                   position: 'relative',
                   display: 'flex',
@@ -3387,7 +3389,7 @@
           }"
         >
           <img
-            :src="`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(currentUrl)}`"
+            :src="`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(qrTargetUrl)}`"
             alt="QR Code"
             :style="{ width: '200px', height: '200px', display: 'block' }"
           />
@@ -4261,6 +4263,8 @@
 <script setup>
 import { ref, reactive, computed, onMounted, onUnmounted } from "vue";
 import { videoEmbedUrl } from "~/utils/videoEmbed";
+import { whatsAppUrl, telUrl } from "~/utils/phone";
+import { useProfileAnalytics } from "~/composables/useProfileAnalytics";
 
 // Composables
 const { $api } = useNuxtApp();
@@ -4283,6 +4287,8 @@ const loading = ref(true);
 const profileNotFound = ref(false);
 const noProfileData = ref(false);  // New: when card exists but has no landing page data
 const isPreviewMode = ref(false);
+// Visitor analytics (views with NFC/QR arrival, contact clicks, vCard, share).
+const profileAnalytics = useProfileAnalytics();
 let scrollTimeout = null;
 let resizeDebounce = null;
 
@@ -5118,10 +5124,8 @@ const isFeatureEnabled = (featureKey) => features.value[featureKey] !== false;
 
 // Links tab options (server: NfcCardController::linkSettings → effective_features).
 const linkTarget = computed(() => (features.value.open_new_tab === false ? '_self' : '_blank'));
-const trackLinkClick = (social) => {
-  if (isPreviewMode.value || !social?.id || features.value.click_tracking === false) return;
-  $api.post(`/links/${social.id}/click`).catch(() => {});
-};
+// Link clicks are recorded by useProfileAnalytics (data-analytics-event on the
+// anchor); the server applies the owner's Click Analytics switch.
 
 // Preview (builder → localStorage) mirrors the server's effective_features
 // rules (NfcCardController::effectiveFeatures), since it never hits the API.
@@ -5238,11 +5242,11 @@ const loadPreviewData = (data) => {
 
   // ============ CONTACT METHODS ============
   contactMethods.value[0].subtitle = data.phoneNumber || data.contactNumber || data.phone || "";
-  contactMethods.value[0].href = (data.phoneNumber || data.contactNumber) ? `tel:${(data.phoneNumber || data.contactNumber).replace(/\s/g, '')}` : "";
+  contactMethods.value[0].href = telUrl(data.phoneNumber || data.contactNumber);
   contactMethods.value[1].subtitle = data.emailAddress || data.email || "";
   contactMethods.value[1].href = (data.emailAddress || data.email) ? `mailto:${data.emailAddress || data.email}` : "";
-  contactMethods.value[2].subtitle = data.whatsappNumber || data.whatsapp ? "Chat with me" : "";
-  contactMethods.value[2].href = (data.whatsappNumber || data.whatsapp) ? `https://wa.me/${(data.whatsappNumber || data.whatsapp).replace(/[^0-9]/g, '')}` : "";
+  contactMethods.value[2].href = whatsAppUrl(data.whatsappNumber || data.whatsapp) || whatsAppUrl(data.companyWhatsapp);
+  contactMethods.value[2].subtitle = contactMethods.value[2].href ? "Chat with me" : "";
   contactMethods.value[3].subtitle = data.websiteUrl || data.website || "";
   contactMethods.value[3].href = data.websiteUrl || data.website || "";
   // Reset index 4 by default first (to avoid stale values)
@@ -5623,12 +5627,18 @@ const loadProfileData = async () => {
 
     if (response.success && response.landing_page) {
       const data = response.landing_page;
+      profileAnalytics.recordView(data.nfc_card_id, {
+        preview: isPreviewMode.value,
+        website: data.website_url || data.website || '',
+      });
       console.log('✅ Loading landing page data...');
 
       // Basic Info (Profile Tab)
-      profile.value.name = data.name || "Your Name";
+      // Public profile: never show builder placeholders ("Your Name", …) to visitors;
+      // empty fields are simply not rendered.
+      profile.value.name = data.name || "";
       profile.value.qualification = data.qualification || "";
-      profile.value.position = data.title || data.position || "Your Position";
+      profile.value.position = data.title || data.position || "";
       profile.value.pronouns = data.pronouns || "";
       profile.value.tagline = data.tagline || "";
       profile.value.bio = data.bio || "";
@@ -5664,7 +5674,7 @@ const loadProfileData = async () => {
         company.value.logo = data.company_logo;
       }
       company.value.logoText = data.company_logo_text || "CO";
-      company.value.name = data.company_name || "Company Name";
+      company.value.name = data.company_name || "";
       company.value.registrationNo = data.company_registration_no || "";
       company.value.department = data.company_department || "";
       company.value.description = data.company_description || "";
@@ -5769,12 +5779,12 @@ const loadProfileData = async () => {
         contactMethods.value[1].label = data.email_label || "Email";
       }
 
-      if (data.whatsapp_number) {
+      // WhatsApp: Links tab number, else the Contact Numbers WhatsApp
+      // (company_whatsapp), which was saved but never shown before.
+      const whatsappHref = whatsAppUrl(data.whatsapp_number) || whatsAppUrl(data.company_whatsapp);
+      if (whatsappHref) {
         contactMethods.value[2].subtitle = "Chat with me";
-        contactMethods.value[2].href = `https://wa.me/${data.whatsapp_number.replace(
-          /\D/g,
-          ""
-        )}`;
+        contactMethods.value[2].href = whatsappHref;
         contactMethods.value[2].label = data.whatsapp_label || "WhatsApp";
       }
 
@@ -6231,6 +6241,7 @@ const escapeVCard = (value) => {
 };
 
 const saveContact = () => {
+  profileAnalytics.track('contact_download');
   const name = profile.value.name || '';
   const nameParts = name.split(' ').filter(Boolean);
   const lastName = nameParts.length > 1 ? nameParts[nameParts.length - 1] : '';
@@ -6244,7 +6255,15 @@ const saveContact = () => {
   if (profile.value.position) lines.push(`TITLE:${escapeVCard(profile.value.position)}`);
   if (contactMethods.value[0]?.subtitle) lines.push(`TEL;TYPE=CELL:${escapeVCard(contactMethods.value[0].subtitle)}`);
   if (contactMethods.value[1]?.subtitle) lines.push(`EMAIL:${escapeVCard(contactMethods.value[1].subtitle)}`);
+  // WhatsApp, when it is a different number from the phone (Apple-style label).
+  const waDigits = (contactMethods.value[2]?.href || '').replace(/^https:\/\/wa\.me\//, '');
+  const phoneDigits = String(contactMethods.value[0]?.subtitle || '').replace(/\D/g, '');
+  if (waDigits && !phoneDigits.endsWith(waDigits.slice(-9))) {
+    lines.push(`item1.TEL;TYPE=CELL:+${waDigits}`, 'item1.X-ABLabel:WhatsApp');
+  }
   if (contactMethods.value[3]?.href) lines.push(`URL:${escapeVCard(contactMethods.value[3].href)}`);
+  // Link back to this digital card.
+  if (currentUrl.value && !isPreviewMode.value) lines.push(`item2.URL:${escapeVCard(currentUrl.value)}`, 'item2.X-ABLabel:Digital card');
 
   const addrParts = [address.value.street, address.value.area].filter(Boolean).join(', ');
   if (addrParts || address.value.cityState || address.value.country) {
@@ -6256,7 +6275,8 @@ const saveContact = () => {
 
   lines.push('END:VCARD');
 
-  const vCard = lines.join('\n');
+  // vCard 3.0 requires CRLF line endings.
+  const vCard = lines.join('\r\n') + '\r\n';
   const blob = new Blob([vCard], { type: 'text/vcard;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -6265,15 +6285,35 @@ const saveContact = () => {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  // Revoking immediately can cancel the download in Safari.
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
 };
 
 // Current page URL for QR Code
 const currentUrl = computed(() => {
-  if (typeof window !== 'undefined') {
+  if (typeof window === 'undefined') return '';
+  // Never share the NFC/QR arrival marker: it would count shared visits as taps.
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('src');
+    url.searchParams.delete('via');
+    return url.toString();
+  } catch (_) {
     return window.location.href;
   }
-  return '';
+});
+
+// The QR opens the profile with ?src=qr so scans are counted as QR scans.
+const qrTargetUrl = computed(() => {
+  if (!currentUrl.value) return '';
+  try {
+    const url = new URL(currentUrl.value);
+    url.searchParams.delete('preview');
+    url.searchParams.set('src', 'qr');
+    return url.toString();
+  } catch (_) {
+    return currentUrl.value;
+  }
 });
 
 // Copy profile link to clipboard

@@ -2,19 +2,22 @@ import { ref } from "vue";
 import { useToast } from "./useToast";
 
 /**
- * useInvoices — Role-aware invoice composable.
+ * useInvoices — invoice list, statistics and PDF access.
  *
- * Automatically selects the correct endpoint prefix based on current user:
- *   - Admin users  →  /admin/invoices/*   (full CRUD, all users' invoices)
- *   - Regular users →  /invoices/*         (own invoices only, defined in api.php L302-316)
+ * Scope follows the page area, not the account flag:
+ *   - Admin pages (/AdminManagement/*) → /admin/invoices/*  (all customers)
+ *   - Everywhere else                  → /invoices/*        (the signed-in user's own)
+ * An admin opening their own portal invoices therefore sees their own invoices
+ * instead of hitting the admin API (which also needs billing.invoices).
  *
- * FALLBACK: If somehow a non-admin user still hits /admin/* URLs, the
- * axios request guard in api.client.js will BLOCK them before the server,
- * and the 403 response handler will suppress the intrusive toast.
+ * PDFs are fetched with the bearer token and handed out as blobs: an
+ * <iframe src> or window.open() cannot send the Authorization header, which
+ * is why previews used to fail with 401/404.
  */
 export const useInvoices = () => {
   const config = useRuntimeConfig();
   const { $api } = useNuxtApp();
+  const route = useRoute();
   const toast = useToast();
   const invoices = ref([]);
   const invoice = ref(null);
@@ -27,23 +30,8 @@ export const useInvoices = () => {
     total: 0,
   });
 
-  /**
-   * Resolve the correct route prefix based on current user's admin status.
-   * Returns '/admin/invoices' for admins, '/invoices' for regular users.
-   */
-  const _prefix = () => {
-    try {
-      const authStore = useAuthStore();
-      const isAdmin = Boolean(
-        authStore?.user?.is_admin ||
-        authStore?.user?.admin_role ||
-        authStore?.isAdmin?.()
-      );
-      return isAdmin ? "/admin/invoices" : "/invoices";
-    } catch (_) {
-      return "/invoices"; // safe default: user-level routes
-    }
-  };
+  const isAdminScope = () => String(route?.path || "").startsWith("/AdminManagement");
+  const _prefix = () => (isAdminScope() ? "/admin/invoices" : "/invoices");
 
   /**
    * Fetch invoices list
@@ -127,7 +115,6 @@ export const useInvoices = () => {
       return response;
     } catch (error) {
       console.error("Error fetching statistics:", error);
-      // Set default empty statistics instead of throwing
       statistics.value = {
         total_invoices: 0,
         paid_invoices: 0,
@@ -143,84 +130,54 @@ export const useInvoices = () => {
     }
   };
 
+  const getDownloadUrl = (inv) =>
+    inv?.id ? `${config.public.apiBaseUrl}${_prefix()}/${inv.id}/download` : null;
+
+  const getPreviewUrl = (inv) =>
+    inv?.id ? `${config.public.apiBaseUrl}${_prefix()}/${inv.id}/preview` : null;
+
   /**
-   * Get invoice download URL
-   *  - Admin:   /admin/invoices/{id}/download
-   *  - User:    /invoices/{id}/download (SIGNED route — hit API first to obtain one-time signed URL)
-   *             Falls back to direct /invoices/{id}/download if no signed URL returned.
+   * Fetch the invoice PDF as a Blob using the bearer token.
    */
-  const getDownloadUrl = (inv) => {
-    if (!inv || !inv.id) return null;
-    // For admins: direct admin download URL
-    // For users: prefer signed URL if provided; else fall back to direct user /invoices route.
-    // (Download via downloadInvoice() below is preferred — it uses signed URL / fetch() flow.)
-    try {
-      const authStore = useAuthStore();
-      const isAdmin = Boolean(
-        authStore?.user?.is_admin ||
-        authStore?.user?.admin_role ||
-        authStore?.isAdmin?.()
-      );
-      const prefix = isAdmin ? "/admin/invoices" : "/invoices";
-      return `${config.public.apiBaseUrl}${prefix}/${inv.id}/download`;
-    } catch (_) {
-      return `${config.public.apiBaseUrl}/invoices/${inv.id}/download`;
+  const fetchInvoicePdf = async (inv, { inline = false } = {}) => {
+    const url = inline ? getPreviewUrl(inv) : getDownloadUrl(inv);
+    if (!url) throw new Error("Invoice not found");
+
+    const token = useCookie("auth-token").value;
+    const response = await fetch(url, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/pdf, application/json",
+      },
+    });
+
+    const type = response.headers.get("content-type") || "";
+    if (!response.ok || !type.includes("pdf")) {
+      let message = "The invoice PDF could not be loaded.";
+      try {
+        const body = await response.json();
+        if (body?.message) message = body.message;
+      } catch (_) {
+        /* not JSON */
+      }
+      if (response.status === 401) message = "Your session has expired. Please sign in again.";
+      if (response.status === 403) message = "You don't have access to this invoice.";
+      if (response.status === 404) message = "This invoice no longer exists.";
+      const err = new Error(message);
+      err.status = response.status;
+      throw err;
     }
+
+    return response.blob();
   };
 
   /**
-   * Get invoice preview URL
-   */
-  const getPreviewUrl = (inv) => {
-    if (!inv || !inv.id) return null;
-    try {
-      const authStore = useAuthStore();
-      const isAdmin = Boolean(
-        authStore?.user?.is_admin ||
-        authStore?.user?.admin_role ||
-        authStore?.isAdmin?.()
-      );
-      const prefix = isAdmin ? "/admin/invoices" : "/invoices";
-      return `${config.public.apiBaseUrl}${prefix}/${inv.id}/preview`;
-    } catch (_) {
-      return `${config.public.apiBaseUrl}/invoices/${inv.id}/preview`;
-    }
-  };
-
-  /**
-   * Download invoice PDF — uses role-aware URL.
+   * Download invoice PDF.
    */
   const downloadInvoice = async (inv) => {
     try {
-      const tokenCookie = useCookie("auth-token");
-      const token = tokenCookie.value;
-
-      let isAdmin = false;
-      try {
-        const authStore = useAuthStore();
-        isAdmin = Boolean(
-          authStore?.user?.is_admin ||
-          authStore?.user?.admin_role ||
-          authStore?.isAdmin?.()
-        );
-      } catch (_) { /* not available */ }
-
-      const prefix = isAdmin ? "/admin/invoices" : "/invoices";
-      const url = `${config.public.apiBaseUrl}${prefix}/${inv.id}/download`;
-
-      const response = await fetch(url, {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/pdf",
-        },
-      });
-
-      if (!response.ok) {
-        throw new Error("Download failed");
-      }
-
-      const blob = await response.blob();
+      const blob = await fetchInvoicePdf(inv);
       const blobUrl = window.URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = blobUrl;
@@ -228,13 +185,12 @@ export const useInvoices = () => {
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      window.URL.revokeObjectURL(blobUrl);
+      setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1000);
 
-      if (toast.success) toast.success("Invoice downloaded successfully");
+      if (toast.success) toast.success("Invoice downloaded");
     } catch (error) {
       console.error("Error downloading invoice:", error);
-      const blocked = error?.response?.data?.blocked_by_guard;
-      if (!blocked && toast.error) toast.error("Failed to download invoice");
+      if (toast.error) toast.error(error?.message || "Failed to download invoice");
       throw error;
     }
   };
@@ -303,6 +259,7 @@ export const useInvoices = () => {
     fetchStatistics,
     getDownloadUrl,
     getPreviewUrl,
+    fetchInvoicePdf,
     downloadInvoice,
 
     // Utilities

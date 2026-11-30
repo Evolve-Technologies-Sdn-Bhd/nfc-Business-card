@@ -1060,7 +1060,16 @@ class AdminController extends Controller
     {
         // Card management is orders + fulfilment: Free digital cards are not orders.
         $query = NfcCard::physical()
-            ->with(['user', 'nfcTag', 'transaction', 'cancelledBy'])
+            ->with([
+                'user',
+                'nfcTag',
+                'transaction',
+                'cancelledBy',
+                // For the card View / Print sheet: linked order, card type, template.
+                'transaction.order:id,order_number,status,paid_at',
+                'transaction.order.items:id,order_id,name,metadata',
+                'cardTemplate:id,name',
+            ])
             ->withCount('analytics');
 
         // Apply filters

@@ -167,7 +167,7 @@
           :key="template.id"
           class="admin-panel group flex flex-col overflow-hidden"
         >
-          <div class="relative aspect-[5/3] bg-secondary-100">
+          <div class="relative aspect-[5/3] cursor-zoom-in bg-secondary-100" @click.self="openViewer(template)">
             <!-- Artwork + designer placeholders filled with sample data -->
               <CardTemplateFace
                 v-if="template.front_image_url"
@@ -196,6 +196,15 @@
             <div
               class="absolute inset-0 hidden items-center justify-center gap-2 bg-black/50 opacity-0 transition-opacity focus-within:opacity-100 sm:flex group-hover:opacity-100"
             >
+              <button
+                type="button"
+                class="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white text-secondary-700 transition hover:bg-accent-100 hover:text-accent-700"
+                title="View"
+                aria-label="View template"
+                @click="openViewer(template)"
+              >
+                <Icon name="heroicons:magnifying-glass-plus" class="h-5 w-5" />
+              </button>
               <button
                 type="button"
                 class="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white text-secondary-700 transition hover:bg-accent-100 hover:text-accent-700"
@@ -275,6 +284,14 @@
               <button
                 type="button"
                 class="admin-btn admin-btn--outline admin-btn--sm flex-1"
+                @click="openViewer(template)"
+              >
+                <Icon name="heroicons:magnifying-glass-plus" class="h-4 w-4" />
+                View
+              </button>
+              <button
+                type="button"
+                class="admin-btn admin-btn--outline admin-btn--sm flex-1"
                 @click="openEditModal(template)"
               >
                 <Icon name="heroicons:pencil" class="h-4 w-4" />
@@ -313,6 +330,15 @@
         </article>
       </div>
     </AdminSectionCard>
+
+    <!-- Read-only detailed view (front / back) -->
+    <CardTemplateViewer
+      :show="!!viewingTemplate"
+      :template="viewingTemplate"
+      :image-url="getImageUrl"
+      @close="viewingTemplate = null"
+      @edit="(t) => { viewingTemplate = null; openEditModal(t); }"
+    />
 
     <!-- Upload Template dialog -->
     <Teleport to="body">
@@ -1200,6 +1226,12 @@ const editBackFile = ref(null);
 const editBackPreview = ref(null);
 const editFrontInput = ref(null);
 const editBackInput = ref(null);
+
+// Read-only detailed view
+const viewingTemplate = ref(null);
+const openViewer = (template) => {
+  viewingTemplate.value = template;
+};
 
 const openEditModal = (template) => {
   editForm.value = {

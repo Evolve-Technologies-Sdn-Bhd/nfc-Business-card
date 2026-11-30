@@ -133,17 +133,19 @@
             </div>
 
             <p class="cd-h mt-5">Quick layouts</p>
-            <p class="cd-hint -mt-1 mb-2">Start the {{ activeSide }} side from a ready arrangement.</p>
+            <p class="cd-hint -mt-1 mb-2">Sets up the front and back with customer fields. Everything stays editable.</p>
             <div class="grid grid-cols-2 gap-2">
               <button
                 v-for="q in QUICK_LAYOUTS"
                 :key="q.key"
                 type="button"
                 class="cd-layout"
+                :title="`Apply ${q.label} to both sides`"
                 @click="applyQuickLayout(q)"
               >
-                <span class="cd-layout-art" :class="`cd-layout-art--${q.key}`">
-                  <i v-for="n in 4" :key="n"></i>
+                <span class="flex w-full flex-col gap-1">
+                  <CardLayoutThumb :elements="quickLayoutThumbs[q.key].front" :size="cardSize" />
+                  <CardLayoutThumb :elements="quickLayoutThumbs[q.key].back" :size="cardSize" />
                 </span>
                 <span>{{ q.label }}</span>
               </button>
@@ -554,7 +556,8 @@
 
         <!-- status bar -->
         <footer class="cd-status">
-          <span v-if="pointerMm">x {{ pointerMm.x }} · y {{ pointerMm.y }} mm</span>
+          <!-- Always rendered (visibility only) so showing the read-out never changes the bar height. -->
+          <span class="cd-status-xy" :style="{ visibility: pointerMm ? 'visible' : 'hidden' }">x {{ pointerMm?.x ?? 0 }} · y {{ pointerMm?.y ?? 0 }} mm</span>
           <span v-if="selection.length === 1">
             {{ elementName(selection[0]) }} — {{ round(selection[0].w) }} × {{ round(selection[0].h) }} mm
           </span>
@@ -755,8 +758,19 @@
               <!-- qr -->
               <template v-else-if="selected.type === 'qr'">
                 <p class="cd-h mt-4">QR code</p>
-                <label class="cd-label">Link or text</label>
-                <input v-model="selected.value" type="text" class="cd-input" placeholder="https://…" />
+                <label class="cd-label">Opens</label>
+                <div class="cd-seg cd-seg--xs w-full">
+                  <button type="button" class="flex-1" :class="{ 'is-active': selected.field === PROFILE_QR_FIELD }" @click="setQrDestination(selected, 'profile')">Customer's profile</button>
+                  <button type="button" class="flex-1" :class="{ 'is-active': selected.field !== PROFILE_QR_FIELD }" @click="setQrDestination(selected, 'fixed')">Fixed link</button>
+                </div>
+                <p v-if="selected.field === PROFILE_QR_FIELD" class="cd-hint">
+                  Each printed card gets a QR for that customer's own public profile. Shown here with a sample link.
+                </p>
+                <template v-else>
+                  <label class="cd-label mt-2">Link or text</label>
+                  <input v-model="selected.value" type="text" class="cd-input" placeholder="https://…" />
+                  <p class="cd-hint">The same link is printed on every card that uses this template.</p>
+                </template>
                 <div class="mt-2 grid grid-cols-2 gap-2">
                   <label class="cd-colorfield"><span>Code</span><input v-model="selected.qrColor" type="color" /></label>
                   <label class="cd-colorfield"><span>Back</span><input v-model="selected.qrBg" type="color" /></label>
@@ -1051,7 +1065,7 @@
 
 <script setup>
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, toRaw, nextTick } from 'vue';
-import { SAMPLE_CARD_DATA, SAMPLE_LOGO_URL } from '~/utils/cardSampleData';
+import { SAMPLE_CARD_DATA, SAMPLE_LOGO_URL, SAMPLE_PROFILE_URL } from '~/utils/cardSampleData';
 import {
   PT_TO_MM,
   CARD_FONTS,
@@ -1065,6 +1079,9 @@ import {
   textBoxCss,
   drawTextOnCanvas,
   textContentHeightMm,
+  qrImageUrl,
+  qrValueFor,
+  PROFILE_QR_FIELD,
 } from '~/utils/cardDesign';
 
 definePageMeta({
@@ -1083,7 +1100,6 @@ const BLEED_MM = 3;
 const SAFE_MM = 3;
 const GRID_MM = 5;
 const BASE_ZOOM = 7; // shown as 100%
-const QR_ENDPOINT = 'https://api.qrserver.com/v1/create-qr-code/';
 const TEMPLATE_PX_PER_MM = 12;
 const PDF_PX_PER_MM = 24; // ≈ 600 dpi
 const CLIP_MARKER = '[nfcgo-card-elements]';
@@ -1198,7 +1214,8 @@ const IMAGE_FIELDS = [
   { value: '', label: 'None (fixed image)' },
   { value: 'logo', label: 'Company logo' },
 ];
-const fieldLabel = (value) => [...TEXT_FIELDS, ...IMAGE_FIELDS].find((f) => f.value === value)?.label || value;
+const QR_FIELDS = [{ value: PROFILE_QR_FIELD, label: 'Profile QR code' }];
+const fieldLabel = (value) => [...TEXT_FIELDS, ...IMAGE_FIELDS, ...QR_FIELDS].find((f) => f.value === value)?.label || value;
 
 const DATA_PALETTE = [
   { field: 'name', label: 'Full name', icon: 'heroicons:user', w: 45, h: 7, fontSize: 13, fontWeight: 'bold' },
@@ -1209,55 +1226,165 @@ const DATA_PALETTE = [
   { field: 'website', label: 'Website', icon: 'heroicons:globe-alt', w: 40, h: 4.5, fontSize: 7.5 },
   { field: 'address', label: 'Address', icon: 'heroicons:map-pin', w: 50, h: 8, fontSize: 7 },
   { field: 'logo', label: 'Company logo', icon: 'heroicons:photo', image: true },
+  // Each printed card gets a QR for that customer's own profile.
+  { field: PROFILE_QR_FIELD, label: 'Profile QR code', icon: 'heroicons:qr-code', qr: true },
 ];
 
-// Ready arrangements of customer-data fields, in mm on a 90×54 card (scaled
-// to the chosen size when applied).
+// Ready card arrangements (front + back) built only from customer-data
+// fields and plain shapes, in mm on a 90×54 card (scaled to the chosen size).
+// The palette thumbnails are drawn from buildQuickLayout(), the same function
+// that applies them, so a thumbnail always matches the result. Every field
+// used here is collected on the order page for Basic and Premium alike.
+const INK = '#141a2b';
+const BRASS = '#c2a068';
+const SOFT = '#e9e4d8';
+const MUTED = '#6b6557';
 const QUICK_LAYOUTS = [
   {
     key: 'classic',
-    label: 'Classic',
-    items: [
-      ['logo', { x: 70, y: 6, w: 14, h: 14 }],
+    label: 'Classic Corporate',
+    front: [
+      ['logo', { x: 68, y: 6, w: 16, h: 16 }],
       ['name', { x: 6, y: 8, w: 58, h: 7 }],
       ['position', { x: 6, y: 15.5, w: 58, h: 5 }],
-      ['line', { x: 6, y: 24, w: 18, h: 0.5 }],
-      ['phone', { x: 6, y: 34, w: 50, h: 4.5 }],
-      ['email', { x: 6, y: 39.5, w: 50, h: 4.5 }],
-      ['website', { x: 6, y: 45, w: 50, h: 4.5 }],
+      ['line', { x: 6, y: 23, w: 16, h: 0.5 }],
+      ['phone', { x: 6, y: 33, w: 55, h: 4.5 }],
+      ['email', { x: 6, y: 38.5, w: 55, h: 4.5 }],
+      ['website', { x: 6, y: 44, w: 55, h: 4.5 }],
+    ],
+    back: [
+      ['logo', { x: 35, y: 10, w: 20, h: 20 }],
+      ['company', { x: 10, y: 33, w: 70, h: 6 }, { align: 'center' }],
+      ['website', { x: 10, y: 40, w: 70, h: 4.5 }, { align: 'center', color: MUTED }],
     ],
   },
   {
-    key: 'centered',
-    label: 'Centred',
-    items: [
-      ['logo', { x: 37, y: 5, w: 16, h: 16 }],
-      ['name', { x: 10, y: 23, w: 70, h: 7 }, { align: 'center' }],
-      ['position', { x: 10, y: 30.5, w: 70, h: 5 }, { align: 'center' }],
-      ['phone', { x: 10, y: 40, w: 70, h: 4.5 }, { align: 'center' }],
-      ['email', { x: 10, y: 45, w: 70, h: 4.5 }, { align: 'center' }],
+    key: 'minimal',
+    label: 'Modern Minimal',
+    front: [
+      ['name', { x: 8, y: 17, w: 74, h: 8 }, { fontSize: 15 }],
+      ['position', { x: 8, y: 25.5, w: 74, h: 5 }, { color: MUTED }],
+      ['line', { x: 8, y: 33, w: 10, h: 0.4 }],
+      ['email', { x: 8, y: 40, w: 42, h: 4.5 }],
+      ['phone', { x: 50, y: 40, w: 32, h: 4.5 }, { align: 'right' }],
+    ],
+    back: [
+      ['profile_url', { x: 33, y: 9, w: 24, h: 24 }],
+      ['website', { x: 10, y: 37, w: 70, h: 4.5 }, { align: 'center' }],
     ],
   },
   {
-    key: 'split',
-    label: 'Split',
-    items: [
-      ['rect', { x: -3, y: -3, w: 35, h: 60 }, { fill: '#171d2b', borderRadius: 0, name: 'Side panel' }],
+    key: 'executive',
+    label: 'Executive',
+    front: [
+      ['bg', null, { fill: INK }],
+      ['line', { x: 6, y: 6, w: 78, h: 0.4 }],
+      ['name', { x: 6, y: 13, w: 60, h: 7 }, { color: '#ffffff' }],
+      ['position', { x: 6, y: 20.5, w: 60, h: 5 }, { color: BRASS, uppercase: true, letterSpacing: 0.08 }],
+      ['phone', { x: 6, y: 37, w: 52, h: 4.5 }, { color: SOFT }],
+      ['email', { x: 6, y: 42.5, w: 52, h: 4.5 }, { color: SOFT }],
+      ['logo', { x: 70, y: 33, w: 14, h: 14 }],
+    ],
+    back: [
+      ['bg', null, { fill: INK }],
+      ['logo', { x: 36, y: 11, w: 18, h: 18 }],
+      ['company', { x: 10, y: 33, w: 70, h: 6 }, { align: 'center', color: BRASS }],
+      ['line', { x: 39, y: 41, w: 12, h: 0.4 }],
+    ],
+  },
+  {
+    key: 'professional',
+    label: 'Professional Business',
+    front: [
+      ['rect', { x: -3, y: -3, w: 33, h: 60 }, { fill: INK, borderRadius: 0, name: 'Side panel' }],
       ['logo', { x: 7, y: 19, w: 16, h: 16 }],
-      ['name', { x: 38, y: 10, w: 46, h: 7 }],
-      ['position', { x: 38, y: 17.5, w: 46, h: 5 }],
-      ['phone', { x: 38, y: 32, w: 46, h: 4.5 }],
-      ['email', { x: 38, y: 37.5, w: 46, h: 4.5 }],
-      ['website', { x: 38, y: 43, w: 46, h: 4.5 }],
+      ['name', { x: 36, y: 8, w: 48, h: 7 }],
+      ['position', { x: 36, y: 15.5, w: 48, h: 5 }],
+      ['company', { x: 36, y: 21, w: 48, h: 5 }, { color: '#8a6a33' }],
+      ['phone', { x: 36, y: 33, w: 48, h: 4.5 }],
+      ['email', { x: 36, y: 38.5, w: 48, h: 4.5 }],
+      ['website', { x: 36, y: 44, w: 48, h: 4.5 }],
+    ],
+    back: [
+      ['rect', { x: -3, y: -3, w: 96, h: 14 }, { fill: INK, borderRadius: 0, name: 'Top band' }],
+      ['company', { x: 8, y: 19, w: 74, h: 6 }, { align: 'center' }],
+      ['address', { x: 12, y: 27, w: 66, h: 8 }, { align: 'center', color: MUTED }],
+      ['website', { x: 10, y: 40, w: 70, h: 4.5 }, { align: 'center' }],
     ],
   },
   {
-    key: 'back',
-    label: 'Logo + QR',
-    items: [
+    key: 'qr',
+    label: 'QR-Focused',
+    front: [
+      ['name', { x: 6, y: 9, w: 50, h: 7 }],
+      ['position', { x: 6, y: 16.5, w: 50, h: 5 }],
+      ['company', { x: 6, y: 22, w: 50, h: 5 }],
+      ['line', { x: 6, y: 30, w: 12, h: 0.5 }],
+      ['email', { x: 6, y: 37, w: 50, h: 4.5 }],
+      ['phone', { x: 6, y: 42.5, w: 50, h: 4.5 }],
+      ['profile_url', { x: 60, y: 12, w: 26, h: 26 }],
+    ],
+    back: [
+      ['profile_url', { x: 29, y: 5, w: 32, h: 32 }],
+      ['website', { x: 10, y: 41, w: 70, h: 4.5 }, { align: 'center' }],
+    ],
+  },
+  {
+    key: 'contact',
+    label: 'Contact-Focused',
+    front: [
+      ['name', { x: 6, y: 6, w: 78, h: 7 }],
+      ['position', { x: 6, y: 13.5, w: 78, h: 5 }],
+      ['circle', { x: 6, y: 25, w: 2.2, h: 2.2 }],
+      ['phone', { x: 10, y: 24, w: 74, h: 4.5 }],
+      ['circle', { x: 6, y: 31, w: 2.2, h: 2.2 }],
+      ['email', { x: 10, y: 30, w: 74, h: 4.5 }],
+      ['circle', { x: 6, y: 37, w: 2.2, h: 2.2 }],
+      ['website', { x: 10, y: 36, w: 74, h: 4.5 }],
+      ['circle', { x: 6, y: 43, w: 2.2, h: 2.2 }],
+      ['address', { x: 10, y: 42, w: 74, h: 8 }],
+    ],
+    back: [
       ['logo', { x: 14, y: 17, w: 20, h: 20 }],
       ['line', { x: 44.75, y: 14, w: 0.5, h: 26 }],
-      ['qr', { x: 56, y: 15, w: 24, h: 24 }],
+      ['profile_url', { x: 56, y: 15, w: 24, h: 24 }],
+    ],
+  },
+  {
+    key: 'creative',
+    label: 'Creative Modern',
+    front: [
+      ['circle', { x: 56, y: -16, w: 46, h: 46 }],
+      ['logo', { x: 70, y: 5, w: 12, h: 12 }],
+      ['name', { x: 6, y: 28, w: 62, h: 8 }, { fontSize: 15 }],
+      ['position', { x: 6, y: 36.5, w: 62, h: 5 }, { color: '#8a6a33' }],
+      ['email', { x: 6, y: 45, w: 50, h: 4.5 }],
+    ],
+    back: [
+      ['bg', null, { fill: INK }],
+      ['circle', { x: -12, y: 26, w: 40, h: 40 }],
+      ['profile_url', { x: 58, y: 9, w: 24, h: 24 }],
+      ['website', { x: 36, y: 40, w: 48, h: 4.5 }, { align: 'right', color: '#ffffff' }],
+    ],
+  },
+  {
+    key: 'elegant',
+    label: 'Premium Elegant',
+    front: [
+      ['bg', null, { fill: INK }],
+      ['rect', { x: 4, y: 4, w: 82, h: 46 }, { fill: 'rgba(0,0,0,0)', borderWidth: 0.3, borderColor: BRASS, borderRadius: 0, name: 'Frame' }],
+      ['name', { x: 10, y: 16, w: 70, h: 8 }, { align: 'center', color: BRASS, fontSize: 15, fontFamily: 'playfair' }],
+      ['position', { x: 10, y: 24.5, w: 70, h: 5 }, { align: 'center', color: SOFT }],
+      ['line', { x: 39, y: 32, w: 12, h: 0.4 }],
+      ['phone', { x: 10, y: 37, w: 70, h: 4.5 }, { align: 'center', color: SOFT }],
+      ['email', { x: 10, y: 42, w: 70, h: 4.5 }, { align: 'center', color: SOFT }],
+    ],
+    back: [
+      ['bg', null, { fill: INK }],
+      ['rect', { x: 4, y: 4, w: 82, h: 46 }, { fill: 'rgba(0,0,0,0)', borderWidth: 0.3, borderColor: BRASS, borderRadius: 0, name: 'Frame' }],
+      ['logo', { x: 37, y: 10, w: 16, h: 16 }],
+      ['company', { x: 10, y: 29, w: 70, h: 6 }, { align: 'center', color: BRASS }],
+      ['website', { x: 10, y: 37, w: 70, h: 4.5 }, { align: 'center', color: SOFT }],
     ],
   },
 ];
@@ -1398,11 +1525,7 @@ function formatDate(iso) {
   return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
-const qrUrl = (el) => {
-  const fg = (el.qrColor || '#000000').replace('#', '');
-  const bg = (el.qrBg || '#ffffff').replace('#', '');
-  return `${QR_ENDPOINT}?size=400x400&margin=0&color=${fg}&bgcolor=${bg}&data=${encodeURIComponent(el.value || '')}`;
-};
+const qrUrl = (el) => qrImageUrl(qrValueFor(el, { profile_url: SAMPLE_PROFILE_URL }), { fg: el.qrColor, bg: el.qrBg });
 
 function elementIcon(el) {
   if (el.type === 'text') return 'lucide:type';
@@ -1489,6 +1612,7 @@ function makeElement(type, x = 8, y = 8) {
 function makeDataElement(field, x, y) {
   const spec = DATA_PALETTE.find((f) => f.field === field);
   if (spec?.image) return { ...makeElement('image', x, y), w: 16, h: 16, field, fit: 'contain' };
+  if (spec?.qr) return { ...makeElement('qr', x, y), w: 18, h: 18, field, value: '' };
   const el = makeElement('text', x, y);
   return {
     ...el,
@@ -1535,23 +1659,68 @@ function setElementField(el, value) {
   if (sample && (!el.text || el.text === 'Your text' || el.text === 'Your Name' || el.text === prevSample)) el.text = sample;
 }
 
+function setQrDestination(el, mode) {
+  if (mode === 'profile') {
+    el.field = PROFILE_QR_FIELD;
+  } else {
+    el.field = undefined;
+    if (!el.value) el.value = 'https://nfcgo.com';
+  }
+}
+
+// Real designer elements for one side of a Quick Layout. Used both to apply
+// the layout and to draw its thumbnail.
+function buildQuickLayout(q, side, size = cardSize.value, bleed = bleedMm.value) {
+  const sx = size.w / 90;
+  const sy = size.h / 54;
+  return (q[side] || []).map(([kind, box, extra = {}]) => {
+    if (kind === 'bg') {
+      return {
+        ...makeElement('rect'),
+        role: 'background',
+        name: 'Background colour',
+        locked: true,
+        borderRadius: 0,
+        x: -bleed,
+        y: -bleed,
+        w: size.w + bleed * 2,
+        h: size.h + bleed * 2,
+        ...extra,
+      };
+    }
+    const isData = DATA_PALETTE.some((d) => d.field === kind);
+    const el = isData ? makeDataElement(kind, 0, 0) : makeElement(kind);
+    Object.assign(el, { x: round(box.x * sx), y: round(box.y * sy), w: round(box.w * sx), h: round(box.h * sy) }, extra);
+    if (el.shape === 'circle') el.borderRadius = round(el.w / 2);
+    return el;
+  });
+}
+
+// Thumbnails, rebuilt only when the card size or bleed changes.
+const quickLayoutThumbs = computed(() => {
+  const size = cardSize.value;
+  return Object.fromEntries(
+    QUICK_LAYOUTS.map((q) => [q.key, { front: buildQuickLayout(q, 'front', size, 0), back: buildQuickLayout(q, 'back', size, 0) }])
+  );
+});
+
+// Applies to both sides at once (one undo step restores both).
 function applyQuickLayout(q) {
   const run = () => {
-    const sx = cardSize.value.w / 90;
-    const sy = cardSize.value.h / 54;
-    const list = q.items.map(([kind, box, extra = {}]) => {
-      const isData = DATA_PALETTE.some((d) => d.field === kind);
-      const el = isData ? makeDataElement(kind, 0, 0) : makeElement(kind);
-      Object.assign(el, { x: round(box.x * sx), y: round(box.y * sy), w: round(box.w * sx), h: round(box.h * sy) }, extra);
-      if (el.shape === 'line') el.fill = '#c2a068';
-      return el;
-    });
-    design[`${activeSide.value}_elements`] = list;
+    design.front_elements = buildQuickLayout(q, 'front');
+    design.back_elements = buildQuickLayout(q, 'back');
     selectedIds.value = [];
+    $toast.success(`"${q.label}" applied to the front and back. Everything stays editable.`);
   };
-  if (!elements.value.length) return run();
+  const front = design.front_elements.length;
+  const back = design.back_elements.length;
+  if (!front && !back) return run();
   askConfirm(
-    { title: `Apply "${q.label}" layout`, message: `This replaces the ${elements.value.length} element(s) on the ${activeSide.value} side. You can undo with Ctrl+Z.`, confirmLabel: 'Replace' },
+    {
+      title: `Apply "${q.label}"`,
+      message: `This replaces the current design on both sides (${front} element${front === 1 ? '' : 's'} on the front, ${back} on the back). You can undo with Ctrl+Z.`,
+      confirmLabel: 'Replace design',
+    },
     async () => run()
   );
 }
@@ -1799,9 +1968,16 @@ function onElDblClick(el) {
 
 function startPointer(state, e) {
   e.preventDefault();
-  drag = { ...state, startX: e.clientX, startY: e.clientY, moved: false };
+  if (drag) onPointerUp(); // a previous drag that never got its pointerup
+  drag = { ...state, startX: e.clientX, startY: e.clientY, moved: false, pointerId: e.pointerId, zoom: zoom.value };
+  // Keep receiving moves even when the pointer leaves the canvas or window.
+  try {
+    e.currentTarget?.setPointerCapture?.(e.pointerId);
+  } catch {}
   window.addEventListener('pointermove', onPointerMove);
   window.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('pointercancel', onPointerUp);
+  window.addEventListener('blur', onPointerUp);
 }
 
 function beginMove(e) {
@@ -1881,14 +2057,19 @@ const gridSnap = (v) => Math.round(v / GRID_MM) * GRID_MM;
 
 function onPointerMove(e) {
   if (!drag) return;
+  if (drag.pointerId !== undefined && e.pointerId !== drag.pointerId) return;
+  // Mouse released outside the window: the pointerup never reached us.
+  if (e.pointerType === 'mouse' && e.buttons === 0) return onPointerUp();
   const dxPx = e.clientX - drag.startX;
   const dyPx = e.clientY - drag.startY;
   if (!drag.moved && Math.hypot(dxPx, dyPx) < 3) return;
   drag.moved = true;
-  const dx = dxPx / zoom.value;
-  const dy = dyPx / zoom.value;
+  // Zoom is frozen for the whole drag (see fitZoom), so pixels map to mm
+  // with the same factor from start to end and the element stays under the cursor.
+  const dx = dxPx / drag.zoom;
+  const dy = dyPx / drag.zoom;
   const snapping = snapOn.value && !(e.ctrlKey || e.metaKey);
-  const threshold = 6 / zoom.value;
+  const threshold = 6 / drag.zoom;
 
   if (drag.mode === 'move') {
     const b = drag.bounds;
@@ -2002,14 +2183,23 @@ function resizeTo(d, dx, dy, shift, snapping, threshold) {
 }
 
 function onPointerUp() {
-  if (drag?.mode === 'marquee' && !drag.moved && !drag.additive) selectedIds.value = [];
+  if (!drag) return;
+  const moved = drag.moved;
+  if (drag.mode === 'marquee' && !drag.moved && !drag.additive) selectedIds.value = [];
   drag = null;
   guides.value = [];
   marquee.value = null;
   liveLabel.value = '';
   window.removeEventListener('pointermove', onPointerMove);
   window.removeEventListener('pointerup', onPointerUp);
-  commitHistory();
+  window.removeEventListener('pointercancel', onPointerUp);
+  window.removeEventListener('blur', onPointerUp);
+  if (moved) commitHistory();
+  // A stage resize that happened mid-drag is applied now.
+  if (pendingFit) {
+    pendingFit = false;
+    if (autoFit.value) fitZoom();
+  }
 }
 
 // ── Palette & file drops ────────────────────────────────────
@@ -2523,15 +2713,22 @@ function onKeyDown(e) {
 
 // ── Zoom ────────────────────────────────────────────────────
 let stageObserver = null;
+let pendingFit = false;
+let lastStageSize = { w: 0, h: 0 };
 function fitZoom() {
   const el = stageEl.value;
   if (!el) return;
+  if (drag) {
+    pendingFit = true;
+    return;
+  }
   const availW = el.clientWidth - 96;
   const availH = el.clientHeight - 96;
   const z = Math.min(availW / pageW.value, availH / pageH.value);
   zoom.value = clamp(Math.floor(z * 4) / 4, 2, 20);
 }
 function zoomBy(dir) {
+  if (drag) return;
   autoFit.value = false;
   const steps = [2, 3, 4, 5, 6, 7, 8.75, 10.5, 12.25, 14, 17.5, 20];
   const cur = zoom.value;
@@ -2541,6 +2738,7 @@ function zoomBy(dir) {
 function onStageWheel(e) {
   if (!(e.ctrlKey || e.metaKey)) return;
   e.preventDefault();
+  if (drag) return;
   autoFit.value = false;
   zoom.value = clamp(+(zoom.value * (e.deltaY < 0 ? 1.1 : 1 / 1.1)).toFixed(2), 2, 20);
 }
@@ -2952,6 +3150,7 @@ function boundLayout(side) {
           opacity: el.opacity ?? 1,
         };
       }
+      if (el.type === 'qr') return { ...base, qrColor: el.qrColor || '#000000', qrBg: el.qrBg || '#ffffff' };
       return { ...base, fit: el.fit || 'contain', opacity: el.opacity ?? 1 };
     });
 }
@@ -3102,7 +3301,14 @@ onMounted(() => {
   window.addEventListener('pointerdown', onWindowPointerDown, true);
   document.addEventListener('selectionchange', onSelectionChange);
   if (typeof ResizeObserver !== 'undefined' && stageEl.value) {
-    stageObserver = new ResizeObserver(() => autoFit.value && fitZoom());
+    // Refit only on a real size change; small toolbar/status changes and
+    // sub-pixel jitter used to re-zoom the canvas under the pointer.
+    stageObserver = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (Math.abs(width - lastStageSize.w) < 24 && Math.abs(height - lastStageSize.h) < 24) return;
+      lastStageSize = { w: width, h: height };
+      if (autoFit.value) fitZoom();
+    });
     stageObserver.observe(stageEl.value);
   }
   fitZoom();
@@ -3290,24 +3496,6 @@ onBeforeUnmount(() => {
   color: var(--admin-text-2);
 }
 .cd-layout:hover { border-color: var(--admin-brass); color: var(--admin-text); }
-.cd-layout-art { position: relative; display: block; aspect-ratio: 5 / 3; border-radius: 0.3rem; background: var(--admin-paper); overflow: hidden; }
-.cd-layout-art i { position: absolute; display: block; border-radius: 2px; background: #b9b2a3; }
-.cd-layout-art--classic i:nth-child(1) { right: 8%; top: 12%; width: 16%; height: 26%; background: var(--admin-brass); }
-.cd-layout-art--classic i:nth-child(2) { left: 8%; top: 14%; width: 46%; height: 10%; background: var(--admin-ink); }
-.cd-layout-art--classic i:nth-child(3) { left: 8%; top: 30%; width: 30%; height: 6%; }
-.cd-layout-art--classic i:nth-child(4) { left: 8%; bottom: 12%; width: 40%; height: 18%; }
-.cd-layout-art--centered i:nth-child(1) { left: 42%; top: 10%; width: 16%; height: 26%; background: var(--admin-brass); }
-.cd-layout-art--centered i:nth-child(2) { left: 22%; top: 44%; width: 56%; height: 10%; background: var(--admin-ink); }
-.cd-layout-art--centered i:nth-child(3) { left: 32%; top: 58%; width: 36%; height: 6%; }
-.cd-layout-art--centered i:nth-child(4) { left: 26%; bottom: 10%; width: 48%; height: 10%; }
-.cd-layout-art--split i:nth-child(1) { left: 0; top: 0; width: 36%; height: 100%; background: var(--admin-ink); border-radius: 0; }
-.cd-layout-art--split i:nth-child(2) { left: 10%; top: 36%; width: 16%; height: 26%; background: var(--admin-brass); }
-.cd-layout-art--split i:nth-child(3) { left: 44%; top: 18%; width: 44%; height: 10%; background: var(--admin-ink); }
-.cd-layout-art--split i:nth-child(4) { left: 44%; bottom: 14%; width: 40%; height: 22%; }
-.cd-layout-art--back i:nth-child(1) { left: 14%; top: 30%; width: 22%; height: 38%; background: var(--admin-brass); }
-.cd-layout-art--back i:nth-child(2) { left: 49%; top: 24%; width: 1.5%; height: 52%; }
-.cd-layout-art--back i:nth-child(3) { right: 12%; top: 26%; width: 26%; height: 46%; background: var(--admin-ink); }
-.cd-layout-art--back i:nth-child(4) { display: none; }
 
 .cd-layer {
   display: flex;
@@ -3545,7 +3733,10 @@ onBeforeUnmount(() => {
 
 .cd-status {
   display: flex;
-  min-height: 2rem;
+  height: 2rem;
+  flex-shrink: 0;
+  overflow: hidden;
+  white-space: nowrap;
   align-items: center;
   gap: 1rem;
   border-top: 1px solid var(--admin-border);
@@ -3554,6 +3745,9 @@ onBeforeUnmount(() => {
   color: var(--admin-text-3);
   font-variant-numeric: tabular-nums;
 }
+
+.cd-status > span { overflow: hidden; text-overflow: ellipsis; }
+.cd-status-xy { min-width: 8.5rem; }
 
 /* inspector */
 .cd-empty-state { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; padding: 1.5rem 0.5rem 0.5rem; text-align: center; font-size: 12.5px; color: var(--admin-text-3); }

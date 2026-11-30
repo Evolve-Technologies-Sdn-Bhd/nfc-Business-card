@@ -4,6 +4,8 @@ namespace App\Providers;
 
 use App\Models\Subscription;
 use App\Observers\SubscriptionObserver;
+use App\Models\Transaction;
+use App\Observers\TransactionObserver;
 use Illuminate\Support\ServiceProvider;
 use App\Services\FileUploadService;
 use GuzzleHttp\Client;
@@ -58,5 +60,8 @@ class AppServiceProvider extends ServiceProvider
 
         // Single source of truth: subscriptions table → write-through sync legacy user columns
         Subscription::observe(SubscriptionObserver::class);
+
+        // Every successful payment gets an invoice, whichever flow confirmed it.
+        Transaction::observe(TransactionObserver::class);
     }
 }

@@ -11,7 +11,10 @@
     <span v-else class="ctf-bg ctf-bg--blank"></span>
 
     <template v-for="(el, i) in layout" :key="i">
-      <span v-if="el.type === 'image' && el.field === 'logo'" class="ctf-el" :style="boxStyle(el)" aria-hidden="true">
+      <span v-if="el.type === 'qr' && el.field === PROFILE_QR_FIELD" class="ctf-el" :style="boxStyle(el)" aria-hidden="true">
+        <img :src="qrImageUrl(qrValueFor(el, props.data || {}), { fg: el.qrColor, bg: el.qrBg, size: 300 })" alt="" class="h-full w-full" loading="lazy" />
+      </span>
+      <span v-else-if="el.type === 'image' && el.field === 'logo'" class="ctf-el" :style="boxStyle(el)" aria-hidden="true">
         <img v-if="logo" :src="logo" alt="" class="h-full w-full" :style="{ objectFit: el.fit || 'contain', opacity: el.opacity ?? 1 }" />
       </span>
       <span v-else-if="valueOf(el)" class="ctf-el" :style="[boxStyle(el), textStyle(el)]">{{ valueOf(el) }}</span>
@@ -22,7 +25,7 @@
 <script setup>
 import { computed, watch } from "vue";
 import { SAMPLE_CARD_DATA, SAMPLE_LOGO_URL } from "~/utils/cardSampleData";
-import { textBoxCss, ensureCardFonts } from "~/utils/cardDesign";
+import { textBoxCss, ensureCardFonts, qrImageUrl, qrValueFor, PROFILE_QR_FIELD } from "~/utils/cardDesign";
 
 const props = defineProps({
   template: { type: Object, required: true },

@@ -204,7 +204,7 @@ class SettingsController extends Controller
 
     private function supportEmail(): string
     {
-        $saved = \Illuminate\Support\Facades\Cache::get('admin_system_settings:general', []);
+        $saved = \App\Models\SystemSetting::getGroup('general');
         $email = is_array($saved) ? ($saved['support_email'] ?? null) : null;
 
         return filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : 'support@nfcgo.com';
