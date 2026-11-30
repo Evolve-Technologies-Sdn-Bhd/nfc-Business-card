@@ -359,10 +359,23 @@ class LegalDocumentController extends Controller
      */
     private function toHtml(string $content): string
     {
-        $html = Str::markdown($content, [
-            'html_input' => 'allow',
-            'allow_unsafe_links' => false,
-        ]);
+        $trimmed = ltrim($content);
+
+        // HTML (a fragment, or a whole pasted page with <head>/<style>): skip
+        // Markdown — its indented lines would turn into code blocks — and keep
+        // only the <body>. Anything else is Markdown.
+        if ($trimmed !== '' && $trimmed[0] === '<') {
+            $html = $content;
+            if (preg_match('#<body\b[^>]*>(.*?)(?:</body>|$)#is', $html, $m)) {
+                $html = $m[1];
+            }
+            $html = preg_replace('#<!DOCTYPE[^>]*>|<head\b.*?</head>|<title\b.*?</title>|<style\b.*?</style>|<script\b.*?</script>#is', '', $html);
+        } else {
+            $html = Str::markdown($content, [
+                'html_input' => 'allow',
+                'allow_unsafe_links' => false,
+            ]);
+        }
 
         return $this->sanitizeHtml($html);
     }
@@ -413,7 +426,7 @@ class LegalDocumentController extends Controller
             $tag = strtolower($child->tagName);
 
             // Dangerous containers go entirely, contents and all.
-            if (in_array($tag, ['script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'button', 'textarea', 'select', 'svg', 'math'], true)) {
+            if (in_array($tag, ['script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'button', 'textarea', 'select', 'svg', 'math', 'head', 'title', 'meta', 'link', 'noscript', 'template'], true)) {
                 $node->removeChild($child);
                 continue;
             }
@@ -435,6 +448,14 @@ class LegalDocumentController extends Controller
             }
 
             if ($tag === 'a') {
+                // Links written for another site's paths (/terms, /privacy-policy…)
+                // point at our own /legal pages instead.
+                if (preg_match('#^/(terms(?:-of-service|-and-conditions|-conditions)?|tnc|privacy(?:-policy)?|refunds?(?:-policy)?)/?$#i', $href, $lm)) {
+                    $key = strtolower($lm[1]);
+                    $href = str_starts_with($key, 'privacy') ? '/legal/privacy'
+                        : (str_starts_with($key, 'refund') ? '/legal/refund' : '/legal/terms');
+                }
+
                 if (preg_match('#^(https?://|mailto:|tel:|/|\#)#i', $href)) {
                     $child->setAttribute('href', $href);
                     if (preg_match('#^https?://#i', $href)) {

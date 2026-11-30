@@ -2,6 +2,7 @@
   pages/legal/[doc].vue — public Terms of Service, Privacy Policy and Refund
   Policy pages (/legal/terms, /legal/privacy, /legal/refund).
 
+  Same frame as the other public pages (.container, left-aligned header).
   Content is managed in Admin → Configuration → Legal Documents. Open to
   everyone, signed in or not, and stays reachable during maintenance.
 -->
@@ -9,35 +10,35 @@
   <section class="section bg-[color:var(--paper)] pt-28 sm:pt-32">
     <div class="container">
       <!-- Header -->
-      <div class="mx-auto max-w-3xl">
+      <div class="max-w-2xl">
         <span class="lp-kicker">Legal</span>
         <h1 class="lp-h2 mt-4 mb-3">{{ current.title }}</h1>
         <p class="lp-lead">{{ current.lead }}</p>
-
-        <!-- Switch between the three documents -->
-        <nav class="mt-8 flex flex-wrap gap-2" aria-label="Legal documents">
-          <NuxtLink
-            v-for="item in DOCS"
-            :key="item.slug"
-            :to="`/legal/${item.slug}`"
-            class="inline-flex items-center gap-2 rounded-full border px-4 py-2 text-body-sm font-semibold transition-colors"
-            :class="item.slug === slug
-              ? 'border-accent-500 bg-primary-900 text-accent-200'
-              : 'border-secondary-300 bg-white text-secondary-700 hover:border-accent-400 hover:text-primary-900'"
-            :aria-current="item.slug === slug ? 'page' : undefined"
-          >
-            <Icon :name="item.icon" class="h-4 w-4" aria-hidden="true" />
-            {{ item.title }}
-          </NuxtLink>
-        </nav>
       </div>
 
+      <!-- Switch between the three documents -->
+      <nav class="mt-8 flex flex-wrap gap-2" aria-label="Legal documents">
+        <NuxtLink
+          v-for="item in DOCS"
+          :key="item.slug"
+          :to="`/legal/${item.slug}`"
+          class="inline-flex items-center gap-2 rounded-full border px-4 py-2 text-body-sm font-semibold transition-colors"
+          :class="item.slug === slug
+            ? 'border-accent-500 bg-primary-900 text-accent-200'
+            : 'border-secondary-300 bg-white text-secondary-700 hover:border-accent-400 hover:text-primary-900'"
+          :aria-current="item.slug === slug ? 'page' : undefined"
+        >
+          <Icon :name="item.icon" class="h-4 w-4" aria-hidden="true" />
+          {{ item.title }}
+        </NuxtLink>
+      </nav>
+
       <!-- Document -->
-      <div class="mx-auto mt-8 max-w-3xl rounded-3xl bg-white p-6 shadow-xl ring-1 ring-black/5 sm:p-10">
+      <div class="mt-8 rounded-3xl bg-white p-5 shadow-xl ring-1 ring-black/5 sm:p-8">
         <LegalDocumentView :key="slug" :slug="slug" />
       </div>
 
-      <p class="mx-auto mt-8 max-w-3xl text-center text-body-sm text-secondary-600">
+      <p class="mt-8 text-body-sm text-secondary-600">
         Questions about this policy?
         <NuxtLink to="/Homepage/faq" class="font-semibold text-primary-900 underline decoration-accent-400 underline-offset-4 hover:text-accent-700">Read the FAQ</NuxtLink>
         or contact us from the footer.
