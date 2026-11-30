@@ -1,44 +1,44 @@
 <template>
-  <div class="min-h-screen bg-gray-50 flex items-center justify-center p-4">
+  <div class="min-h-screen bg-secondary-50 flex items-center justify-center p-4">
     <div class="max-w-md w-full bg-white rounded-lg shadow-lg p-8">
       <!-- Loading State -->
       <div v-if="loading" class="text-center">
-        <svg class="animate-spin h-12 w-12 text-blue-600 mx-auto mb-4" fill="none" viewBox="0 0 24 24">
+        <svg class="animate-spin h-12 w-12 text-primary-600 mx-auto mb-4" fill="none" viewBox="0 0 24 24">
           <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
           <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
         </svg>
-        <h2 class="card-title text-gray-900 mb-2">Checking Payment Status...</h2>
-        <p class="text-gray-600">Please wait while we verify your payment</p>
+        <h2 class="card-title text-secondary-900 mb-2">Checking Payment Status...</h2>
+        <p class="text-secondary-600">Please wait while we verify your payment</p>
       </div>
 
       <!-- Success State -->
       <div v-else-if="status === 'succeeded'" class="text-center">
-        <div class="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-4">
-          <svg class="w-10 h-10 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <div class="w-16 h-16 bg-success-100 rounded-full flex items-center justify-center mx-auto mb-4">
+          <svg class="w-10 h-10 text-success-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
           </svg>
         </div>
-        <h2 class="card-title text-gray-900 mb-2">Payment Successful!</h2>
-        <p class="text-gray-600 mb-6">Your payment has been processed successfully.</p>
+        <h2 class="card-title text-secondary-900 mb-2">Payment Successful!</h2>
+        <p class="text-secondary-600 mb-6">Your payment has been processed successfully.</p>
         
-        <div v-if="transaction" class="bg-gray-50 rounded-lg p-4 mb-6 text-left">
+        <div v-if="transaction" class="bg-secondary-50 rounded-lg p-4 mb-6 text-left">
           <div class="flex justify-between py-2">
-            <span class="text-gray-600">Transaction ID:</span>
+            <span class="text-secondary-600">Transaction ID:</span>
             <span class="font-mono text-body">{{ transaction.transaction_id }}</span>
           </div>
           <div class="flex justify-between py-2">
-            <span class="text-gray-600">Amount:</span>
+            <span class="text-secondary-600">Amount:</span>
             <span class="font-semibold">RM {{ transaction.amount?.toFixed(2) }}</span>
           </div>
           <div class="flex justify-between py-2">
-            <span class="text-gray-600">Payment Method:</span>
+            <span class="text-secondary-600">Payment Method:</span>
             <span class="capitalize">{{ transaction.payment_rail }}</span>
           </div>
         </div>
 
         <button
           @click="goToDashboard"
-          class="w-full bg-blue-600 text-white py-3 px-4 rounded-lg hover:bg-blue-700 transition-colors text-button"
+          class="w-full bg-primary-600 text-white py-3 px-4 rounded-lg hover:bg-primary-700 transition-colors text-button"
         >
           Return to Dashboard
         </button>
@@ -46,33 +46,33 @@
 
       <!-- Pending State -->
       <div v-else-if="status === 'pending' || status === 'processing'" class="text-center">
-        <div class="w-16 h-16 bg-yellow-100 rounded-full flex items-center justify-center mx-auto mb-4">
-          <svg class="animate-spin h-8 w-8 text-yellow-600" fill="none" viewBox="0 0 24 24">
+        <div class="w-16 h-16 bg-warning-100 rounded-full flex items-center justify-center mx-auto mb-4">
+          <svg class="animate-spin h-8 w-8 text-warning-600" fill="none" viewBox="0 0 24 24">
             <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
             <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
           </svg>
         </div>
-        <h2 class="card-title text-gray-900 mb-2">Payment Pending</h2>
-        <p class="text-gray-600 mb-6">
+        <h2 class="card-title text-secondary-900 mb-2">Payment Pending</h2>
+        <p class="text-secondary-600 mb-6">
           Your payment is being processed. This may take a few moments.
         </p>
         
-        <div class="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6">
-          <p class="text-body text-blue-800">
+        <div class="bg-primary-50 border border-primary-200 rounded-lg p-4 mb-6">
+          <p class="text-body text-primary-800">
             We'll send you a confirmation once the payment is complete.
           </p>
         </div>
 
         <button
           @click="checkAgain"
-          class="w-full bg-blue-600 text-white py-3 px-4 rounded-lg hover:bg-blue-700 transition-colors text-button mb-3"
+          class="w-full bg-primary-600 text-white py-3 px-4 rounded-lg hover:bg-primary-700 transition-colors text-button mb-3"
         >
           Check Status Again
         </button>
         
         <button
           @click="goToDashboard"
-          class="w-full border border-gray-300 text-gray-700 py-3 px-4 rounded-lg hover:bg-gray-50 transition-colors text-button"
+          class="w-full border border-secondary-300 text-secondary-700 py-3 px-4 rounded-lg hover:bg-secondary-50 transition-colors text-button"
         >
           Return to Dashboard
         </button>
@@ -80,26 +80,26 @@
 
       <!-- Failed State -->
       <div v-else-if="status === 'failed' || status === 'cancelled'" class="text-center">
-        <div class="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
-          <svg class="w-10 h-10 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <div class="w-16 h-16 bg-error-100 rounded-full flex items-center justify-center mx-auto mb-4">
+          <svg class="w-10 h-10 text-error-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
           </svg>
         </div>
-        <h2 class="card-title text-gray-900 mb-2">Payment {{ status === 'cancelled' ? 'Cancelled' : 'Failed' }}</h2>
-        <p class="text-gray-600 mb-6">
+        <h2 class="card-title text-secondary-900 mb-2">Payment {{ status === 'cancelled' ? 'Cancelled' : 'Failed' }}</h2>
+        <p class="text-secondary-600 mb-6">
           {{ status === 'cancelled' ? 'You cancelled the payment.' : 'We were unable to process your payment.' }}
         </p>
 
         <button
           @click="tryAgain"
-          class="w-full bg-blue-600 text-white py-3 px-4 rounded-lg hover:bg-blue-700 transition-colors text-button mb-3"
+          class="w-full bg-primary-600 text-white py-3 px-4 rounded-lg hover:bg-primary-700 transition-colors text-button mb-3"
         >
           Try Again
         </button>
         
         <button
           @click="goToDashboard"
-          class="w-full border border-gray-300 text-gray-700 py-3 px-4 rounded-lg hover:bg-gray-50 transition-colors text-button"
+          class="w-full border border-secondary-300 text-secondary-700 py-3 px-4 rounded-lg hover:bg-secondary-50 transition-colors text-button"
         >
           Return to Dashboard
         </button>
@@ -107,19 +107,19 @@
 
       <!-- Error State -->
       <div v-else class="text-center">
-        <div class="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
-          <svg class="w-10 h-10 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <div class="w-16 h-16 bg-secondary-100 rounded-full flex items-center justify-center mx-auto mb-4">
+          <svg class="w-10 h-10 text-secondary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
           </svg>
         </div>
-        <h2 class="card-title text-gray-900 mb-2">Unable to Verify Payment</h2>
-        <p class="text-gray-600 mb-6">
+        <h2 class="card-title text-secondary-900 mb-2">Unable to Verify Payment</h2>
+        <p class="text-secondary-600 mb-6">
           We couldn't retrieve the payment status. Please check your transaction history.
         </p>
 
         <button
           @click="goToDashboard"
-          class="w-full bg-blue-600 text-white py-3 px-4 rounded-lg hover:bg-blue-700 transition-colors text-button"
+          class="w-full bg-primary-600 text-white py-3 px-4 rounded-lg hover:bg-primary-700 transition-colors text-button"
         >
           Return to Dashboard
         </button>

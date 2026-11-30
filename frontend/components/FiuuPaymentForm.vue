@@ -1,82 +1,83 @@
 <template>
   <div class="fiuu-payment-form">
-    <h3 class="modal-title mb-4">{{ getPaymentTitle }}</h3>
-
-    <!-- Payment Info Banner -->
-    <div class="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6">
-      <div class="flex items-start gap-3">
-        <svg class="w-6 h-6 text-blue-600 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-        </svg>
-        <div>
-          <p class="text-navigation text-blue-800">Secure Payment via Fiuu</p>
-          <p class="text-body text-blue-600 mt-1">You will be redirected to Fiuu's secure payment gateway to complete your transaction.</p>
-        </div>
+    <!-- Header: method + what it covers -->
+    <div class="flex items-center gap-3">
+      <span class="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl bg-primary-900 text-accent-300" aria-hidden="true">
+        <Icon :name="railIcon" class="h-5 w-5" />
+      </span>
+      <div class="min-w-0">
+        <h3 class="modal-title text-secondary-900">{{ getPaymentTitle }}</h3>
+        <p class="text-body-sm text-secondary-600">{{ railDetail }}</p>
       </div>
     </div>
 
-    <!-- Payment Method Icons Based on Rail -->
-    <div v-if="paymentRail === 'card'" class="flex items-center gap-2 mb-4">
-      <img src="https://upload.wikimedia.org/wikipedia/commons/0/04/Visa.svg" alt="Visa" class="h-6">
-      <img src="https://upload.wikimedia.org/wikipedia/commons/2/2a/Mastercard-logo.svg" alt="Mastercard" class="h-6">
-      <img src="https://upload.wikimedia.org/wikipedia/commons/3/30/American_Express_logo.svg" alt="American Express" class="h-6">
+    <!-- Card brands -->
+    <div v-if="paymentRail === 'card'" class="flex items-center gap-2">
+      <span v-for="brand in ['Visa', 'Mastercard', 'AMEX']" :key="brand" class="rounded-md border border-secondary-200 bg-white px-2 py-1 text-micro font-bold tracking-wide text-secondary-700">
+        {{ brand }}
+      </span>
     </div>
-    
-    <div v-else-if="paymentRail === 'fpx'" class="flex items-center gap-2 mb-4">
-      <span class="text-body text-gray-600">Available Banks: Maybank, CIMB, Public Bank, RHB, and more</span>
-    </div>
-    
-    <div v-else-if="paymentRail === 'ewallet'" class="flex items-center gap-2 mb-4">
-      <span class="text-body text-gray-600">TNG, GrabPay, Boost, ShopeePay</span>
+
+    <!-- Secure redirect notice -->
+    <div class="flex items-start gap-3 rounded-xl border border-secondary-200 bg-secondary-50 p-4">
+      <Icon name="heroicons:lock-closed" class="mt-0.5 h-5 w-5 flex-shrink-0 text-accent-600" aria-hidden="true" />
+      <div>
+        <p class="font-semibold text-secondary-900">Secure payment via Fiuu</p>
+        <p class="mt-0.5 text-body-sm text-secondary-600">
+          You'll be taken to Fiuu's secure page to finish paying, then brought back here.
+        </p>
+      </div>
     </div>
 
     <!-- Payment Summary -->
-    <div class="bg-gray-50 rounded-lg p-4 mb-6">
-      <div class="flex justify-between items-center mb-2">
-        <span class="text-gray-600">Amount:</span>
-        <span class="font-medium">RM {{ amount.toFixed(2) }}</span>
+    <div class="rounded-xl border border-secondary-200 bg-white p-4">
+      <p v-if="description" class="mb-3 text-body-sm font-medium text-secondary-700">{{ description }}</p>
+      <div class="flex items-center justify-between py-1 text-body">
+        <span class="text-secondary-600">Order total</span>
+        <span class="font-medium text-secondary-900">RM {{ amount.toFixed(2) }}</span>
       </div>
-      <div class="flex justify-between items-center mb-2">
-        <span class="text-gray-600">Processing Fee:</span>
-        <span class="font-medium">RM {{ fee.toFixed(2) }}</span>
+      <div class="flex items-center justify-between py-1 text-body">
+        <span class="text-secondary-600">Processing fee</span>
+        <span class="font-medium text-secondary-900">RM {{ fee.toFixed(2) }}</span>
       </div>
-      <div class="flex justify-between items-center pt-2 border-t border-gray-200">
-        <span class="font-semibold">Total:</span>
-        <span class="font-semibold text-lg text-primary-600">RM {{ total.toFixed(2) }}</span>
+      <div class="mt-2 flex items-center justify-between border-t border-secondary-200 pt-3">
+        <span class="font-semibold text-secondary-900">You pay</span>
+        <span class="text-xl font-bold text-primary-900">RM {{ total.toFixed(2) }}</span>
       </div>
-    </div>
-
-    <!-- Description -->
-    <div v-if="description" class="mb-4">
-      <p class="text-body text-gray-600">{{ description }}</p>
     </div>
 
     <!-- Error Message -->
-    <div v-if="errorMessage" class="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded mb-4">
-      {{ errorMessage }}
+    <div v-if="errorMessage" class="flex items-start gap-2 rounded-xl border border-error-200 bg-error-50 px-4 py-3 text-body text-error-700" role="alert">
+      <Icon name="heroicons:exclamation-circle" class="mt-0.5 h-5 w-5 flex-shrink-0" aria-hidden="true" />
+      <span>{{ errorMessage }}</span>
     </div>
 
     <!-- Action Buttons -->
-    <div class="flex space-x-3">
+    <div class="flex gap-3">
       <button
         @click="$emit('back')"
         type="button"
-        class="flex-1 border border-gray-300 text-gray-700 py-3 px-4 rounded-lg hover:bg-gray-50 transition-colors text-button"
+        class="btn flex-1 border border-secondary-300 bg-white py-3 text-button text-secondary-800 hover:bg-secondary-50 focus:ring-secondary-400"
       >
+        <Icon name="heroicons:arrow-left" class="mr-2 h-4 w-4" aria-hidden="true" />
         Back
       </button>
       <button
         @click="initiatePayment"
         :disabled="processing || disabled"
-        class="flex-1 bg-blue-600 text-white py-3 px-4 rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-button"
+        :title="disabled ? 'Complete the steps listed below to enable payment' : undefined"
+        class="btn-accent flex-[2] py-3 text-button"
       >
-        <span v-if="!processing">Pay RM {{ total.toFixed(2) }}</span>
+        <span v-if="!processing" class="inline-flex items-center">
+          <Icon name="heroicons:lock-closed" class="mr-2 h-4 w-4" aria-hidden="true" />
+          Pay RM {{ total.toFixed(2) }}
+        </span>
         <span v-else class="flex items-center justify-center">
-          <svg class="animate-spin h-5 w-5 mr-2" fill="none" viewBox="0 0 24 24">
+          <svg class="mr-2 h-5 w-5 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
             <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
             <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
           </svg>
-          Processing...
+          Redirecting to Fiuu…
         </span>
       </button>
     </div>
@@ -158,6 +159,18 @@ const getPaymentTitle = computed(() => {
     default: return 'Payment'
   }
 })
+
+const railIcon = computed(() => ({
+  card: 'heroicons:credit-card',
+  fpx: 'heroicons:building-library',
+  ewallet: 'heroicons:device-phone-mobile',
+}[props.paymentRail] || 'heroicons:credit-card'))
+
+const railDetail = computed(() => ({
+  card: 'Pay with a debit or credit card',
+  fpx: 'Pay from your bank account: Maybank, CIMB, Public Bank, RHB and more',
+  ewallet: 'TNG, GrabPay, Boost, ShopeePay',
+}[props.paymentRail] || ''))
 
 // Initiate payment and redirect to Fiuu
 const initiatePayment = async () => {

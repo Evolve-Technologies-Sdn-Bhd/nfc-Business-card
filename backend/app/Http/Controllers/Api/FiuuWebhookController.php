@@ -160,6 +160,9 @@ class FiuuWebhookController extends Controller
             'amount' => $amount,
             'currency' => $currency,
             'tran_id' => $tranId,
+            // Fiuu's reason for a failed payment (e.g. bank rejected it), shown on the result page.
+            'reason' => $status !== '00' && $errorDesc ? trim(ltrim($errorDesc, ': ')) : null,
+            'error_code' => $status !== '00' ? $request->input('error_code') : null,
         ]);
 
         return redirect("{$frontendUrl}/payment/result?{$redirectParams}");
