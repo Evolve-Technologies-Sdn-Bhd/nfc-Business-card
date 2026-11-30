@@ -750,8 +750,10 @@
               position: 'relative',
               zIndex: 1,
               textShadow: coverBanner ? '0 1px 2px rgba(0, 0, 0, 0.45), 0 2px 18px rgba(0, 0, 0, 0.35)' : undefined,
+              // Without the NFCGo badge the top can be tighter than the default,
+              // but not so tight that the portrait's glow meets the card edge.
               paddingTop: !showNfcgoBranding
-                ? (isSmallMobile ? '32px' : isPhablet ? '36px' : isMobile ? '42px' : isTablet ? '54px' : '62px')
+                ? (isSmallMobile ? '46px' : isPhablet ? '52px' : isMobile ? '58px' : isTablet ? '68px' : '76px')
                 : undefined,
             }"
           >
