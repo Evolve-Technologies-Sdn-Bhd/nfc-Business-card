@@ -394,11 +394,13 @@ Route::get('/legal/terms', [LegalDocumentController::class, 'getTerms']);
 Route::get('/legal/privacy', [LegalDocumentController::class, 'getPrivacy']);
 Route::get('/legal/documents', [LegalDocumentController::class, 'index']);
 Route::get('/legal/documents/{type}', [LegalDocumentController::class, 'show']);
-// Public PDF viewing routes (no auth required)
-Route::get('/legal/pdf/terms/view', [LegalDocumentController::class, 'viewTermsPdf']);
-Route::get('/legal/pdf/privacy/view', [LegalDocumentController::class, 'viewPrivacyPdf']);
-// Public PDF metadata routes (no auth required - for footer modals)
-Route::get('/legal/pdf/{type}/info', [LegalDocumentController::class, 'getPdfInfo']);
+// Public legal pages: terms / privacy / refund (no auth required).
+// page → JSON for /legal/{slug}; view/download → uploaded PDF, or one
+// generated from the written content.
+Route::get('/legal/page/{slug}', [LegalDocumentController::class, 'page'])->where('slug', 'terms|privacy|refund');
+Route::get('/legal/pdf/{slug}/view', [LegalDocumentController::class, 'viewPdf'])->where('slug', 'terms|privacy|refund');
+Route::get('/legal/pdf/{slug}/download', [LegalDocumentController::class, 'downloadPdf'])->where('slug', 'terms|privacy|refund');
+Route::get('/legal/pdf/{slug}/info', [LegalDocumentController::class, 'getPdfInfo'])->where('slug', 'terms|privacy|refund');
 
 // Public chatbot routes
 Route::get('/chatbot/questions', [ChatbotController::class, 'getPublicQuestions']);
@@ -459,11 +461,10 @@ Route::middleware(['auth:sanctum', 'admin', \App\Http\Middleware\LogActivity::cl
 
     // Legal documents management
     Route::put('/legal/documents/{type}', [LegalDocumentController::class, 'update']);
-    Route::get('/legal/pdf/{type}/status', [LegalDocumentController::class, 'checkPdfStatus']);
-    Route::get('/legal/pdf/terms/download', [LegalDocumentController::class, 'downloadTerms']);
-    Route::get('/legal/pdf/privacy/download', [LegalDocumentController::class, 'downloadPrivacy']);
-    Route::post('/legal/pdf/terms/upload', [LegalDocumentController::class, 'uploadTermsPdf']);
-    Route::post('/legal/pdf/privacy/upload', [LegalDocumentController::class, 'uploadPrivacyPdf']);
+    Route::get('/legal/pdf/{slug}/status', [LegalDocumentController::class, 'checkPdfStatus'])->where('slug', 'terms|privacy|refund');
+    Route::get('/legal/pdf/{slug}/download', [LegalDocumentController::class, 'adminDownloadPdf'])->where('slug', 'terms|privacy|refund');
+    Route::post('/legal/pdf/{slug}/upload', [LegalDocumentController::class, 'uploadPdf'])->where('slug', 'terms|privacy|refund');
+    Route::delete('/legal/pdf/{slug}', [LegalDocumentController::class, 'deletePdf'])->where('slug', 'terms|privacy|refund');
 
     // Admin Notification Management
     Route::prefix('notifications')->group(function () {

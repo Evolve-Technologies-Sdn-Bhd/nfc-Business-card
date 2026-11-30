@@ -444,7 +444,7 @@
                   <button
                     type="button"
                     class="lg-link-btn"
-                    @click="showTermsModal = true"
+                    @click="legalModalSlug = 'terms'"
                   >
                     Terms of Service
                   </button>
@@ -452,7 +452,7 @@
                   <button
                     type="button"
                     class="lg-link-btn"
-                    @click="showPrivacyModal = true"
+                    @click="legalModalSlug = 'privacy'"
                   >
                     Privacy Policy
                   </button>
@@ -540,103 +540,39 @@
     </div>
 
     <!-- ============================================================
-         Terms of Service
+         Terms / Privacy / Refund (Configuration → Legal Documents)
          ============================================================ -->
     <div
-      v-if="showTermsModal"
+      v-if="legalModalSlug"
       class="lg-modal-overlay"
-      @click.self="showTermsModal = false"
+      @click.self="legalModalSlug = null"
     >
       <div
         class="lg-modal lg-modal--wide"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="lg-terms-title"
+        aria-labelledby="lg-legal-title"
       >
         <div class="lg-modal-bar">
-          <div>
-            <h3 id="lg-terms-title" class="lg-modal-title">Terms of Service</h3>
-            <p v-if="termsDocument" class="lg-modal-meta">
-              Version {{ termsDocument.version }} • Effective
-              {{ formatDate(termsDocument.effective_date) }}
-            </p>
-          </div>
+          <h3 id="lg-legal-title" class="lg-modal-title">{{ legalModalTitles[legalModalSlug] }}</h3>
           <button
             type="button"
             class="lg-modal-close"
-            aria-label="Close Terms of Service"
-            @click="showTermsModal = false"
+            :aria-label="`Close ${legalModalTitles[legalModalSlug]}`"
+            @click="legalModalSlug = null"
           >
             <Icon name="heroicons:x-mark" class="h-5 w-5" />
           </button>
         </div>
-        <div class="lg-modal-body">
-          <PdfViewer
-            url="http://localhost:8000/api/legal/pdf/terms/view"
-            :require-auth="false"
-            :disable-download="true"
-            min-height="calc(85vh - 200px)"
-          />
+        <div class="lg-modal-body" style="overflow-y: auto">
+          <LegalDocumentView :key="legalModalSlug" :slug="legalModalSlug" compact />
         </div>
         <div class="lg-modal-foot">
           <button
             type="button"
             class="lg-oauth-btn"
             style="width: 100%"
-            @click="showTermsModal = false"
-          >
-            <Icon name="heroicons:x-mark" class="h-5 w-5" />
-            <span>Close</span>
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- ============================================================
-         Privacy Policy
-         ============================================================ -->
-    <div
-      v-if="showPrivacyModal"
-      class="lg-modal-overlay"
-      @click.self="showPrivacyModal = false"
-    >
-      <div
-        class="lg-modal lg-modal--wide"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="lg-privacy-title"
-      >
-        <div class="lg-modal-bar">
-          <div>
-            <h3 id="lg-privacy-title" class="lg-modal-title">Privacy Policy</h3>
-            <p v-if="privacyDocument" class="lg-modal-meta">
-              Version {{ privacyDocument.version }} • Effective
-              {{ formatDate(privacyDocument.effective_date) }}
-            </p>
-          </div>
-          <button
-            type="button"
-            class="lg-modal-close"
-            aria-label="Close Privacy Policy"
-            @click="showPrivacyModal = false"
-          >
-            <Icon name="heroicons:x-mark" class="h-5 w-5" />
-          </button>
-        </div>
-        <div class="lg-modal-body">
-          <PdfViewer
-            url="http://localhost:8000/api/legal/pdf/privacy/view"
-            :require-auth="false"
-            :disable-download="true"
-            min-height="calc(85vh - 200px)"
-          />
-        </div>
-        <div class="lg-modal-foot">
-          <button
-            type="button"
-            class="lg-oauth-btn"
-            style="width: 100%"
-            @click="showPrivacyModal = false"
+            @click="legalModalSlug = null"
           >
             <Icon name="heroicons:x-mark" class="h-5 w-5" />
             <span>Close</span>
@@ -799,12 +735,9 @@ const showConfirmPassword = ref(false);
 const show2FASetup = ref(false);
 const showManualSetup = ref(false);
 const showSuccessModal = ref(false);
-const showTermsModal = ref(false);
-const showPrivacyModal = ref(false);
-const loadingTerms = ref(false);
-const loadingPrivacy = ref(false);
-const termsDocument = ref(null);
-const privacyDocument = ref(null);
+// Which legal document the modal shows: 'terms' | 'privacy' | null.
+const legalModalSlug = ref(null);
+const legalModalTitles = { terms: "Terms of Service", privacy: "Privacy Policy", refund: "Refund Policy" };
 const twoFactorCode = ref("");
 const errors = ref({});
 
@@ -996,58 +929,6 @@ const goToPlanSelection = () => {
   console.log(`Navigating to ${target}...`);
   window.location.href = target;
 };
-
-// Load legal documents
-const loadLegalDocuments = async () => {
-  try {
-    const { $api } = useNuxtApp();
-
-    // Load Terms of Service and Privacy Policy in parallel
-    const [termsResponse, privacyResponse] = await Promise.all([
-      $api.get("/legal/terms"),
-      $api.get("/legal/privacy"),
-    ]);
-
-    if (termsResponse.success && termsResponse.data) {
-      termsDocument.value = termsResponse.data;
-    }
-
-    if (privacyResponse.success && privacyResponse.data) {
-      privacyDocument.value = privacyResponse.data;
-    }
-  } catch (error) {
-    console.error("Error loading legal documents:", error);
-  }
-};
-
-// Format date
-const formatDate = (date) => {
-  if (!date) return "";
-  return new Date(date).toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
-};
-
-// Watch for modal open to load documents if not already loaded
-watch(showTermsModal, (isOpen) => {
-  if (isOpen && !termsDocument.value && !loadingTerms.value) {
-    loadingTerms.value = true;
-    loadLegalDocuments().finally(() => {
-      loadingTerms.value = false;
-    });
-  }
-});
-
-watch(showPrivacyModal, (isOpen) => {
-  if (isOpen && !privacyDocument.value && !loadingPrivacy.value) {
-    loadingPrivacy.value = true;
-    loadLegalDocuments().finally(() => {
-      loadingPrivacy.value = false;
-    });
-  }
-});
 
 // Handle Google signup
 const handleGoogleSignup = () => {

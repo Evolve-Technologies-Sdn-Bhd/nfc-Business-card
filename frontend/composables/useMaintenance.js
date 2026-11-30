@@ -51,7 +51,8 @@ export function isMaintenanceExemptPath(to, status) {
     path === "/maintenance" ||
     isAdminLogin ||
     path.startsWith("/UserAccount/ResetPass") || // reset link from an e-mail
-    path.startsWith("/auth/callback") // OAuth return; a blocked login is redirected after
+    path.startsWith("/auth/callback") || // OAuth return; a blocked login is redirected after
+    path.startsWith("/legal") // Terms / Privacy / Refund stay readable (API: api/legal/* is open too)
   ) {
     return true;
   }

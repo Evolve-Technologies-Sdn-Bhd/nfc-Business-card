@@ -177,6 +177,15 @@
                       </NuxtLink>
                     </div>
 
+                    <!-- Legal pages (open in a new tab so the dashboard stays put) -->
+                    <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1 border-t border-secondary-200 px-4 py-2.5 text-caption text-secondary-500">
+                      <NuxtLink to="/legal/terms" target="_blank" class="hover:text-primary-900 hover:underline" @click="showProfileMenu = false">Terms</NuxtLink>
+                      <span aria-hidden="true">·</span>
+                      <NuxtLink to="/legal/privacy" target="_blank" class="hover:text-primary-900 hover:underline" @click="showProfileMenu = false">Privacy</NuxtLink>
+                      <span aria-hidden="true">·</span>
+                      <NuxtLink to="/legal/refund" target="_blank" class="hover:text-primary-900 hover:underline" @click="showProfileMenu = false">Refund Policy</NuxtLink>
+                    </div>
+
                     <div class="border-t border-secondary-200 py-2">
                       <button
                         type="button"
