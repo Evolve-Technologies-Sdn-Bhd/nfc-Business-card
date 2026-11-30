@@ -310,6 +310,15 @@ class EmployeeController extends Controller
             $createdCards = [];
             $errors = [];
 
+            // What production prints, captured once for the batch; each card
+            // adds its employee's own details (see CardDesignSnapshot).
+            $snapshotTemplate = (!$design['is_custom_design'] && $design['card_template_id'])
+                ? \App\Models\CardTemplate::find($design['card_template_id'])
+                : null;
+            $snapshotLogo = \App\Services\CardDesignSnapshot::absoluteUrl($companyLogoUrl)
+                ?? \App\Services\CardDesignSnapshot::fallbackLogo($businessAccount);
+            $snapshotCompany = $companyName !== '' ? $companyName : ($businessAccount->company ?? null);
+
             foreach ($employees as $index => $employeeData) {
                 try {
                     // Match an existing employee account under this business by e-mail.
@@ -336,6 +345,16 @@ class EmployeeController extends Controller
                         'custom_design_back_url' => $design['back_url'],
                         'design_notes' => $design['design_notes'],
                         'notes' => $this->buildEmployeeNotes($employeeData, $companyName, $companyLogoUrl),
+                        'card_design' => $this->teamCardDesign($design, $snapshotTemplate, [
+                            'name' => $employeeData['name'] ?? null,
+                            'position' => $employeeData['position'] ?? null,
+                            'company' => $snapshotCompany,
+                            'phone' => $employeeData['contact_number'] ?? null,
+                            'email' => $employeeData['email'] ?? null,
+                            'website' => $employeeData['website'] ?? null,
+                            'address' => $employeeData['address'] ?? null,
+                            'logo' => $snapshotLogo,
+                        ]),
                         // Business plan cards are covered by the tenant quota, so they
                         // enter the fulfilment pipeline already payment-verified.
                         'status' => 'payment_verified',
@@ -444,6 +463,16 @@ class EmployeeController extends Controller
      * Compose the free-text notes that preserve the extra CSV columns
      * (position / e-mail / website) that have no dedicated column.
      */
+    /** Purchase-time design snapshot for one team card, or null when none was chosen. */
+    private function teamCardDesign(array $design, ?\App\Models\CardTemplate $template, array $data): ?array
+    {
+        if ($design['is_custom_design']) {
+            return \App\Services\CardDesignSnapshot::forCustom($design['front_url'], $design['back_url'], $data);
+        }
+
+        return $template ? \App\Services\CardDesignSnapshot::forTemplate($template, $data) : null;
+    }
+
     private function buildEmployeeNotes(array $employeeData, string $companyName = '', ?string $companyLogoUrl = null): string
     {
         $parts = array_filter([
