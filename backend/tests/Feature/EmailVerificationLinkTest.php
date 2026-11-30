@@ -36,3 +36,16 @@ it('rejects a tampered verification link', function () {
     $this->get($url)->assertForbidden();
     expect($user->fresh()->hasVerifiedEmail())->toBeFalse();
 });
+
+it('re-sends verification only to unverified accounts, and not on a dry run', function () {
+    Notification::fake();
+    $unverified = User::factory()->unverified()->create();
+    $verified = User::factory()->create(['email_verified_at' => now()]);
+
+    $this->artisan('users:resend-verification', ['--dry-run' => true, '--sleep' => 0])->assertSuccessful();
+    Notification::assertNothingSent();
+
+    $this->artisan('users:resend-verification', ['--sleep' => 0])->assertSuccessful();
+    Notification::assertSentTo($unverified, VerifyEmail::class);
+    Notification::assertNotSentTo($verified, VerifyEmail::class);
+});
