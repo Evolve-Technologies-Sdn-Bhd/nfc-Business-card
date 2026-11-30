@@ -92,6 +92,93 @@ class FreeTrialGuard
     }
 
     /**
+     * Start the user's 14-day free trial if they are entitled to one, and report
+     * where their trial stands.
+     *
+     * Every new account gets the trial — whether the user picks Free, picks a
+     * paid plan but has not bought a card yet, or picks nothing at all. The
+     * abuse rules in evaluate() still apply (one trial per email/device/IP).
+     *
+     * $startsAt is when the window opens: now() when the user picks Free, the
+     * account's created_at for the automatic grant, so the 14 days count from
+     * registration rather than restarting on every visit.
+     *
+     * @return array{state: string, code?: string, message?: string, ends_at?: mixed}
+     *   state: active | ended | unavailable | not_needed
+     */
+    public function grant(Request $request, User $user, $startsAt = null): array
+    {
+        $entitlements = app(EntitlementService::class);
+
+        // A user with a paid card / subscription, or a business member, does
+        // not run on the free trial.
+        if ($user->isBusinessEmployee() || $entitlements->hasPaidAccess($user)) {
+            return ['state' => 'not_needed'];
+        }
+
+        $trialDays = (int) config('payment.subscriptions.trial_days', 14);
+        $endsAt = $user->getRawOriginal('subscription_end_date');
+
+        // Already on a running trial.
+        if ($user->subscription_plan === 'free' && $user->subscription_active
+            && $endsAt && now()->lt($endsAt)) {
+            app(DigitalCardService::class)->ensureFor($user);
+
+            return ['state' => 'active', 'ends_at' => $endsAt];
+        }
+
+        // This account already had its trial and it has run out.
+        $ownClaim = FreeTrialClaim::where('user_id', $user->id)->exists();
+        if ($ownClaim || $user->deactivated_at) {
+            return [
+                'state' => 'ended',
+                'code' => 'TRIAL_ENDED',
+                'message' => "Your {$trialDays}-day free trial has ended. Get an NFC card to keep your profile online.",
+                'ends_at' => $endsAt,
+            ];
+        }
+
+        $verdict = $this->evaluate($request, $user);
+        if (!$verdict['allowed']) {
+            return [
+                'state' => 'unavailable',
+                'code' => $verdict['code'] ?? 'TRIAL_UNAVAILABLE',
+                'message' => $verdict['message'] ?? 'The free trial is not available for this account.',
+            ];
+        }
+
+        $start = $startsAt ? \Illuminate\Support\Carbon::parse($startsAt) : now();
+        $end = $start->copy()->addDays($trialDays);
+
+        // The window counted from registration is already over (an old account
+        // that never started a trial): nothing to grant.
+        if ($end->lte(now())) {
+            return [
+                'state' => 'ended',
+                'code' => 'TRIAL_ENDED',
+                'message' => "Your {$trialDays}-day free trial has ended. Get an NFC card to keep your profile online.",
+                'ends_at' => $end,
+            ];
+        }
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($request, $user, $start, $end) {
+            $user->update([
+                'subscription_plan' => 'free',
+                'subscription_start_date' => $start,
+                'subscription_end_date' => $end,
+                'subscription_active' => true,
+                'deactivated_at' => null,
+            ]);
+
+            $this->claim($request, $user);
+        });
+
+        app(DigitalCardService::class)->ensureFor($user->refresh());
+
+        return ['state' => 'active', 'ends_at' => $end];
+    }
+
+    /**
      * Record that the trial was claimed. Call ONLY after a successful grant.
      */
     public function claim(Request $request, User $user): FreeTrialClaim
