@@ -226,7 +226,7 @@
               <!-- The email already belongs to a real account -->
               <div
                 v-if="guestAccountError"
-                class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-body text-red-700"
+                class="mb-4 rounded-lg border border-error-200 bg-error-50 px-4 py-3 text-body text-error-700"
               >
                 {{ guestAccountError }}
                 <NuxtLink
@@ -327,7 +327,7 @@
 
                 <p
                   v-if="!isAddressValid"
-                  class="text-error text-amber-600 flex items-center gap-1"
+                  class="text-error text-warning-600 flex items-center gap-1"
                 >
                   <Icon name="heroicons:exclamation-triangle" class="h-4 w-4" />
                   Please complete your shipping address before paying.
@@ -348,9 +348,9 @@
               <div
                 v-if="belowMinimumPayment"
                 role="alert"
-                class="mb-5 flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"
+                class="mb-5 flex items-start gap-3 rounded-xl border border-warning-300 bg-warning-50 p-4 text-sm text-warning-900"
               >
-                <Icon name="heroicons:exclamation-triangle" class="mt-0.5 h-5 w-5 flex-shrink-0 text-amber-600" aria-hidden="true" />
+                <Icon name="heroicons:exclamation-triangle" class="mt-0.5 h-5 w-5 flex-shrink-0 text-warning-600" aria-hidden="true" />
                 <p>
                   The order total is {{ formatMoney(orderSummary.total) }}, below the
                   minimum online payment of {{ formatMoney(MIN_PAYMENT_AMOUNT) }}.
@@ -443,20 +443,20 @@
             <div
               v-if="selectedPaymentRail && payBlockers.length"
               role="status"
-              class="rounded-2xl border border-amber-300 bg-amber-50 p-5"
+              class="rounded-2xl border border-accent-300 bg-accent-50 p-5"
             >
-              <p class="flex items-center gap-2 text-sm font-semibold text-amber-900">
-                <Icon name="heroicons:information-circle" class="h-5 w-5 text-amber-600" aria-hidden="true" />
+              <p class="flex items-center gap-2 text-body font-semibold text-primary-900">
+                <Icon name="heroicons:information-circle" class="h-5 w-5 text-accent-600" aria-hidden="true" />
                 To enable payment, please complete:
               </p>
               <ul class="mt-3 space-y-2">
                 <li v-for="b in payBlockers" :key="b.key">
                   <button
                     type="button"
-                    class="flex w-full items-start gap-2 text-left text-sm text-amber-900 hover:underline"
+                    class="flex w-full items-start gap-2 text-left rounded-lg px-2 py-1.5 -mx-2 text-body text-secondary-800 hover:bg-accent-100"
                     @click="goToBlocker(b.target)"
                   >
-                    <Icon name="heroicons:arrow-right-circle" class="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-600" aria-hidden="true" />
+                    <Icon name="heroicons:arrow-right-circle" class="mt-0.5 h-4 w-4 flex-shrink-0 text-accent-600" aria-hidden="true" />
                     <span>{{ b.label }}</span>
                   </button>
                 </li>
