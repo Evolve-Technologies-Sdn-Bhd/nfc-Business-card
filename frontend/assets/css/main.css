@@ -3182,12 +3182,18 @@ html {
 .legal-prose td { border: 1px solid var(--theme-secondary-200, #e6e2d6); padding: 0.5rem 0.75rem; text-align: left; vertical-align: top; }
 .legal-prose th { background: var(--theme-secondary-50, #faf9f6); color: var(--theme-primary-900, #0b1017); font-weight: 600; }
 
+/* Full /legal page: headings land below the fixed site header when jumped to. */
+.legal-prose--page h1,
+.legal-prose--page h2,
+.legal-prose--page h3 { scroll-margin-top: 7rem; }
+.legal-prose--page { font-size: 1rem; }
 /* Print only the document from a /legal page. */
 @media print {
   body:has(.legal-doc-view) header,
   body:has(.legal-doc-view) footer,
   body:has(.legal-doc-view) nav,
   .legal-doc-view .btn,
-  .legal-doc-view .btn-accent { display: none !important; }
+  .legal-doc-view .btn-accent,
+  .legal-doc-view aside { display: none !important; }
   .legal-prose { font-size: 11pt; }
 }
