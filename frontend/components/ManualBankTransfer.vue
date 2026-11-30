@@ -266,7 +266,7 @@ const generateReference = async () => {
     }
   } catch (err) {
     console.error('Manual transfer error:', err)
-    error.value = err.message || 'Failed to generate reference code'
+    error.value = err.data?.message || err.message || 'Failed to generate reference code'
     $toast.error(error.value)
   } finally {
     processing.value = false

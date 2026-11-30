@@ -595,6 +595,9 @@
                     <p class="text-helper">Loading designs...</p>
                   </div>
                   <template v-else-if="cardTemplates.length > 0">
+                    <div class="flex justify-end">
+                      <CardSideToggle v-model="templateSide" />
+                    </div>
                     <div class="grid grid-cols-2 md:grid-cols-3 gap-3 max-h-[360px] overflow-y-auto pr-1">
                       <label
                         v-for="tpl in cardTemplates"
@@ -613,14 +616,8 @@
                           v-model="orderForm.card_template_id"
                           class="sr-only"
                         />
-                        <div class="aspect-[4/3] bg-secondary-100 overflow-hidden">
-                          <img
-                            :src="tpl.thumbnail_url || tpl.front_image_url"
-                            :alt="tpl.name"
-                            class="w-full h-full object-cover"
-                            loading="lazy"
-                            onerror="this.style.visibility='hidden'"
-                          />
+                        <div class="bg-secondary-100 overflow-hidden">
+                          <CardTemplateFlip :template="tpl" :side="templateSide" />
                         </div>
                         <div class="p-3">
                           <p
@@ -653,6 +650,10 @@
                         </div>
                       </label>
                     </div>
+                    <CardTemplatePreview
+                      v-if="selectedCardTemplate"
+                      :template="selectedCardTemplate"
+                    />
                   </template>
                   <div v-else class="text-center py-8 bg-secondary-50 rounded-lg border border-secondary-200 border-dashed">
                     <Icon name="heroicons:photo" class="h-10 w-10 text-secondary-300 mx-auto mb-2" />
@@ -1477,6 +1478,11 @@ const orderForm = ref({
 const cardTemplates = ref([]);
 const cardTemplatesLoading = ref(false);
 const designMode = ref('template');
+// Which face the template grid shows (CardSideToggle)
+const templateSide = ref('front');
+const selectedCardTemplate = computed(
+  () => cardTemplates.value.find((t) => String(t.id) === String(orderForm.value.card_template_id)) || null
+);
 const customDesignFront = ref(null);
 const customDesignBack = ref(null);
 

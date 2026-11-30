@@ -124,13 +124,28 @@ class PaymentController extends Controller
      */
     public function getCheckoutConfig()
     {
+        $settings = \App\Models\CheckoutSetting::current();
+        $cardTypes = \App\Models\CardType::active()->ordered()->get();
+        $default = $cardTypes->firstWhere('is_default', true) ?? $cardTypes->first();
+
         return response()->json([
             'success' => true,
             'data' => [
                 'currency' => config('payment.currency', 'MYR'),
-                'card_unit_price' => (float) config('payment.checkout.card_unit_price', 15.00),
-                'shipping_fee' => (float) config('payment.checkout.shipping_fee', 5.00),
-                'max_card_quantity' => (int) config('payment.checkout.max_card_quantity', 5),
+                // Kept for older clients: the default card type's price.
+                'card_unit_price' => $default ? (float) $default->price : null,
+                'default_card_type_id' => $default?->id,
+                'card_types' => $cardTypes->map(fn ($type) => [
+                    'id' => $type->id,
+                    'name' => $type->name,
+                    'slug' => $type->slug,
+                    'material' => $type->material,
+                    'description' => $type->description,
+                    'price' => (float) $type->price,
+                ])->values(),
+                'shipping_fee' => (float) $settings->shipping_fee,
+                'shipping_label' => $settings->shipping_label,
+                'max_card_quantity' => (int) $settings->max_card_quantity,
             ],
         ]);
     }
@@ -164,9 +179,48 @@ class PaymentController extends Controller
             ], 422);
         }
 
+        $data = $request->all();
+
+        // Onboarding card checkout: price it on the server and refuse an amount
+        // that doesn't match, instead of trusting the prices the client sent.
+        $metadata = is_array($data['metadata'] ?? null) ? $data['metadata'] : [];
+        $isCardCheckout = array_key_exists('plan', $metadata)
+            || array_key_exists('card_quantity', $metadata)
+            || array_key_exists('card_type_id', $metadata);
+
+        if ($isCardCheckout) {
+            $pricing = app(\App\Services\CheckoutPricingService::class);
+            $quote = $pricing->quote(
+                $metadata['priced_plan'] ?? $metadata['plan'] ?? null,
+                $metadata['card_type_id'] ?? null,
+                $metadata['card_quantity'] ?? 1
+            );
+            $fee = $pricing->railFee($quote['subtotal'], $request->payment_rail);
+            $expected = round($quote['subtotal'] + $fee, 2);
+
+            if (abs($expected - (float) $request->amount) > 0.015) {
+                Log::warning('Checkout amount mismatch', [
+                    'user_id' => auth()->id(),
+                    'sent' => (float) $request->amount,
+                    'expected' => $expected,
+                    'quote' => $quote,
+                ]);
+
+                return response()->json([
+                    'success' => false,
+                    'code' => 'price_changed',
+                    'message' => 'Prices have changed since this page was loaded. Please refresh the page and try again.',
+                    'expected_amount' => $expected,
+                ], 422);
+            }
+
+            $data['amount'] = $expected;
+            unset($quote['subtotal'], $quote['card_total']);
+            $data['metadata'] = array_merge($metadata, $quote);
+        }
+
         try {
             $user = auth()->user();
-            $data = $request->all();
 
             // Dispatch to appropriate payment method
             $transaction = match ($request->payment_rail) {

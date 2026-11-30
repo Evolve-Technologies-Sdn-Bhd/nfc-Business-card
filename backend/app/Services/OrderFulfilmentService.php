@@ -166,8 +166,9 @@ class OrderFulfilmentService
             'email' => $info['email'] ?? $user->email,
             'website' => $info['website'] ?? null,
             'address' => $info['address'] ?? null,
-            // Only keep a hosted URL; a data: URL never reached the server.
-            'logo' => is_string($logo) && preg_match('#^https?://#', $logo) ? $logo : null,
+            // A hosted or app-storage URL; otherwise the logo already on the
+            // customer's profile page, so the printed card isn't missing it.
+            'logo' => CardDesignSnapshot::absoluteUrl($logo) ?? CardDesignSnapshot::fallbackLogo($user),
         ];
 
         if ($method === 'custom') {

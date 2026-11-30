@@ -645,9 +645,15 @@
 
             <!-- Template Selection -->
             <div v-if="designMethod === 'template'" class="space-y-4">
-              <h3 class="text-label text-secondary-800">
-                Choose Template
-              </h3>
+              <div class="flex items-center justify-between gap-3">
+                <h3 class="text-label text-secondary-800">
+                  Choose Template
+                </h3>
+                <CardSideToggle
+                  v-if="availableTemplates.length"
+                  v-model="templateSide"
+                />
+              </div>
 
               <!-- Loading State -->
               <div v-if="templatesLoading" class="flex justify-center py-8">
@@ -680,11 +686,11 @@
                   >
                     <!-- Template Image from API -->
                     <!-- Artwork + designer placeholders filled with sample data -->
-                      <CardTemplateFace
+                      <CardTemplateFlip
                         v-if="template.front_image_url"
                         :template="template"
-                        :image-url="getTemplateImageUrl(template.front_image_url)"
-                        :alt="template.name"
+                        :side="templateSide"
+                        :resolve-url="getTemplateImageUrl"
                         class="absolute inset-0 h-full w-full"
                       />
                     <!-- Fallback Preview if no image -->
@@ -1139,6 +1145,8 @@ const showConfirmModal = ref(false);
 const designMethod = ref("template"); // 'previous', 'template', or 'custom'
 const selectedTemplate = ref(null); // was "basic": never a real id, so no template was ever auto-selected
 const selectedPreviousDesign = ref(null);
+// Which face the "Choose Template" grid shows (CardSideToggle)
+const templateSide = ref("front");
 const previousDesigns = ref([]);
 const isPlacingOrder = ref(false);
 
