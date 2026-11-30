@@ -31,6 +31,7 @@ class CardTemplate extends Model
         'processing_status',
         'processing_error',
         'created_by',
+        'card_design_id',
     ];
 
     protected $casts = [
@@ -56,6 +57,12 @@ class CardTemplate extends Model
     public function creator()
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /** The card-designer design this template is rendered from, if any. */
+    public function design()
+    {
+        return $this->belongsTo(CardDesign::class, 'card_design_id');
     }
 
     // Scopes

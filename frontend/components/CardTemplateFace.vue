@@ -20,8 +20,9 @@
 </template>
 
 <script setup>
-import { computed } from "vue";
+import { computed, watch } from "vue";
 import { SAMPLE_CARD_DATA, SAMPLE_LOGO_URL } from "~/utils/cardSampleData";
+import { textBoxCss, ensureCardFonts } from "~/utils/cardDesign";
 
 const props = defineProps({
   template: { type: Object, required: true },
@@ -33,12 +34,6 @@ const props = defineProps({
   alt: { type: String, default: "" },
 });
 
-const PT_TO_MM = 0.352778;
-const FONT_STACKS = {
-  helvetica: "Helvetica, Arial, sans-serif",
-  times: "'Times New Roman', Times, serif",
-  courier: "'Courier New', Courier, monospace",
-};
 
 const size = computed(() => {
   const [w, h] = String(props.template?.card_size || "90x54").split("x").map(Number);
@@ -75,17 +70,12 @@ function boxStyle(el) {
   };
 }
 
+// Same text rules as the card designer (utils/cardDesign.js).
 function textStyle(el) {
-  const sizeMm = (el.fontSize || 10) * PT_TO_MM;
-  return {
-    fontFamily: FONT_STACKS[el.fontFamily] || FONT_STACKS.helvetica,
-    fontSize: (sizeMm / size.value.w) * 100 + "cqw",
-    fontWeight: el.fontWeight === "bold" ? 700 : 400,
-    color: el.color || "#1c1a15",
-    textAlign: el.align || "left",
-    lineHeight: el.lineHeight || 1.2,
-  };
+  return textBoxCss(el, (mm) => (mm / size.value.w) * 100 + "cqw");
 }
+
+watch(layout, (list) => ensureCardFonts(list.map((el) => el.fontFamily)), { immediate: true });
 </script>
 
 <style scoped>

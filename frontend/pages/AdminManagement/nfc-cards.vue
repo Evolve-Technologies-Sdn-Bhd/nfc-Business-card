@@ -1252,6 +1252,19 @@
                 :custom-design="{ front: selectedCard.card_design.front_image_url, back: selectedCard.card_design.back_image_url }"
                 class="!p-0 !shadow-none"
               />
+              <div
+                v-else
+                class="flex items-start gap-3 rounded-lg border border-dashed border-secondary-300 bg-secondary-50 px-4 py-3"
+              >
+                <Icon name="heroicons:photo" class="mt-0.5 h-5 w-5 shrink-0 text-secondary-400" />
+                <div>
+                  <p class="text-body font-semibold text-secondary-800">No card design recorded</p>
+                  <p class="text-helper">
+                    The design is captured when a customer pays for a card order. This card was created
+                    before that was in place, or added by an admin, so there is no design to print from.
+                  </p>
+                </div>
+              </div>
 
               <div class="grid grid-cols-1 gap-8 md:grid-cols-2">
                 <div>

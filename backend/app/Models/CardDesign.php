@@ -34,6 +34,15 @@ class CardDesign extends Model
         return $this->belongsTo(User::class, 'created_by');
     }
 
+    /**
+     * The card template rendered from this design. Saving the design in the
+     * designer re-renders it, so the template always matches the design.
+     */
+    public function template()
+    {
+        return $this->hasOne(CardTemplate::class, 'card_design_id');
+    }
+
     public function scopeActive($query)
     {
         return $query->where('is_active', true);

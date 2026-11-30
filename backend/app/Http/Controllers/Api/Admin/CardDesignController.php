@@ -25,7 +25,7 @@ class CardDesignController extends Controller
      */
     public function index(Request $request)
     {
-        $query = CardDesign::with('creator:id,first_name,last_name,email');
+        $query = CardDesign::with(['creator:id,first_name,last_name,email', 'template:id,name,card_design_id,thumbnail_url,is_active,is_hidden,updated_at']);
 
         if ($search = $request->query('search')) {
             $query->where(function ($q) use ($search) {
@@ -79,7 +79,7 @@ class CardDesignController extends Controller
      */
     public function show($id)
     {
-        $design = CardDesign::with('creator:id,first_name,last_name,email')->findOrFail($id);
+        $design = CardDesign::with(['creator:id,first_name,last_name,email', 'template:id,name,card_design_id,thumbnail_url,is_active,is_hidden,updated_at'])->findOrFail($id);
 
         return response()->json([
             'success' => true,
@@ -117,6 +117,9 @@ class CardDesignController extends Controller
                 Storage::disk('public')->delete($path);
             }
         }
+
+        // Templates stay published; they just stop following this design.
+        \App\Models\CardTemplate::where('card_design_id', $design->id)->update(['card_design_id' => null]);
 
         $design->delete();
 
