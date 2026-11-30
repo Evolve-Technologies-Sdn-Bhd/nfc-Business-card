@@ -1,83 +1,113 @@
 <template>
-  <div class="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
-    <div class="max-w-md w-full space-y-8 bg-white p-8 rounded-lg shadow-md">
-      <div class="text-center">
-        <!-- Success Icon -->
-        <div v-if="isSuccess" class="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-green-100">
-          <svg class="h-6 w-6 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
-          </svg>
-        </div>
-        <!-- Failed Icon -->
-        <div v-else class="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-red-100">
-          <svg class="h-6 w-6 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </div>
+  <div class="min-h-screen flex items-center justify-center bg-secondary-50 px-4 py-12 sm:px-6 lg:px-8">
+    <div class="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-xl ring-1 ring-black/5">
+      <!-- Brass hairline -->
+      <div class="h-1 bg-gradient-to-r from-accent-300 via-accent-500 to-accent-700" aria-hidden="true"></div>
 
-        <h2 class="mt-6 page-title text-gray-900">
-          {{ isSuccess ? 'Payment Successful' : 'Payment Failed' }}
-        </h2>
-        <p class="mt-2 text-body text-gray-600">
-          {{ isSuccess ? 'Your transaction has been completed successfully.' : 'There was an issue processing your payment.' }}
-        </p>
-      </div>
-
-      <div class="mt-8 space-y-4">
-        <div class="flex justify-between border-b pb-2">
-          <span class="text-gray-600">Order ID</span>
-          <span class="font-medium">{{ orderId }}</span>
-        </div>
-        <div class="flex justify-between border-b pb-2">
-          <span class="text-gray-600">Status</span>
-          <span :class="isSuccess ? 'text-green-600 font-bold' : 'text-red-600 font-bold'">{{ status }}</span>
-        </div>
-        <div class="flex justify-between border-b pb-2">
-          <span class="text-gray-600">Amount</span>
-          <span class="font-medium">{{ currency }} {{ amount }}</span>
-        </div>
-        <div class="flex justify-between border-b pb-2">
-          <span class="text-gray-600">Transaction ID</span>
-          <span class="font-medium">{{ tranId }}</span>
-        </div>
-      </div>
-
-      <div class="mt-8 space-y-3">
-        <button 
-          v-if="isSuccess" 
-          @click="downloadInvoice" 
-          :disabled="isDownloading"
-          class="w-full flex justify-center py-2 px-4 border border-gray-300 rounded-md shadow-sm text-button text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <svg v-if="!isDownloading" class="mr-2 h-5 w-5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-          </svg>
-          <svg v-else class="mr-2 h-5 w-5 text-gray-500 animate-spin" fill="none" viewBox="0 0 24 24">
-            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-          </svg>
-          {{ isDownloading ? 'Generating Invoice...' : 'Download Invoice' }}
-        </button>
-
-        <!-- Email Checkbox -->
-        <div v-if="isSuccess" class="flex items-center gap-2 px-1">
-          <input 
-            type="checkbox" 
-            id="sendEmailCheckbox"
-            v-model="sendEmail"
-            class="w-4 h-4 text-indigo-600 border-gray-300 rounded focus:ring-2 focus:ring-indigo-500"
-          />
-          <label 
-            for="sendEmailCheckbox" 
-            class="text-body text-gray-600 cursor-pointer select-none"
+      <div class="space-y-6 p-8">
+        <div class="text-center">
+          <!-- State icon -->
+          <div
+            class="mx-auto flex h-14 w-14 items-center justify-center rounded-full ring-8"
+            :class="isSuccess
+              ? 'bg-success-100 text-success-600 ring-success-50'
+              : isPending
+                ? 'bg-warning-100 text-warning-600 ring-warning-50'
+                : 'bg-error-100 text-error-600 ring-error-50'"
+            aria-hidden="true"
           >
-            Email me a copy of this invoice
-          </label>
+            <Icon :name="isSuccess ? 'heroicons:check' : isPending ? 'heroicons:clock' : 'heroicons:x-mark'" class="h-7 w-7" />
+          </div>
+
+          <h2 class="page-title mt-5 text-secondary-900">{{ heading }}</h2>
+          <p class="mt-2 text-body text-secondary-600">{{ subheading }}</p>
+
+          <!-- Fiuu's own reason, so the buyer knows whether to retry or switch method -->
+          <div
+            v-if="!isSuccess && !isPending && failReason"
+            class="mt-5 rounded-xl border border-error-200 bg-error-50 px-4 py-3 text-left text-body text-error-800"
+          >
+            <p class="flex items-center gap-2 font-semibold">
+              <Icon name="heroicons:exclamation-circle" class="h-5 w-5 flex-shrink-0" aria-hidden="true" />
+              Reason from the payment gateway
+            </p>
+            <p class="mt-1">{{ failReason }}<span v-if="failCode" class="text-error-600"> ({{ failCode }})</span></p>
+            <p class="mt-2 text-body-sm text-error-700">The payment did not go through. You can try again, or pick another bank or payment method.</p>
+          </div>
         </div>
 
-        <button @click="handleReturn" class="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-button text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">
-          Continue
-        </button>
+        <!-- Receipt -->
+        <dl class="divide-y divide-secondary-200 rounded-xl border border-secondary-200 bg-secondary-50 px-4">
+          <div class="flex items-center justify-between gap-4 py-3 text-body">
+            <dt class="text-secondary-600">Order ID</dt>
+            <dd class="truncate font-medium text-secondary-900">{{ orderId }}</dd>
+          </div>
+          <div class="flex items-center justify-between gap-4 py-3 text-body">
+            <dt class="text-secondary-600">Status</dt>
+            <dd>
+              <span
+                class="inline-flex items-center rounded-full px-2.5 py-0.5 text-caption font-semibold"
+                :class="isSuccess ? 'bg-success-100 text-success-700' : isPending ? 'bg-warning-100 text-warning-700' : 'bg-error-100 text-error-700'"
+              >{{ status }}</span>
+            </dd>
+          </div>
+          <div class="flex items-center justify-between gap-4 py-3 text-body">
+            <dt class="text-secondary-600">Amount</dt>
+            <dd class="font-semibold text-primary-900">{{ currency }} {{ amount }}</dd>
+          </div>
+          <div v-if="tranId" class="flex items-center justify-between gap-4 py-3 text-body">
+            <dt class="text-secondary-600">Transaction ID</dt>
+            <dd class="font-medium text-secondary-900">{{ tranId }}</dd>
+          </div>
+        </dl>
+
+        <div class="space-y-3">
+          <!-- Success: invoice -->
+          <template v-if="isSuccess">
+            <button
+              @click="downloadInvoice"
+              :disabled="isDownloading"
+              class="btn w-full border border-secondary-300 bg-white py-3 text-button text-secondary-800 hover:bg-secondary-50 focus:ring-secondary-400"
+            >
+              <Icon
+                :name="isDownloading ? 'heroicons:arrow-path' : 'heroicons:document-arrow-down'"
+                class="mr-2 h-5 w-5 text-accent-600"
+                :class="{ 'animate-spin': isDownloading }"
+                aria-hidden="true"
+              />
+              {{ isDownloading ? 'Generating invoice…' : 'Download invoice' }}
+            </button>
+
+            <label for="sendEmailCheckbox" class="flex cursor-pointer select-none items-center gap-2 px-1 text-body text-secondary-600">
+              <input
+                type="checkbox"
+                id="sendEmailCheckbox"
+                v-model="sendEmail"
+                class="h-4 w-4 rounded border-secondary-300 text-primary-600 focus:ring-2 focus:ring-accent-500"
+              />
+              Email me a copy of this invoice
+            </label>
+          </template>
+
+          <!-- Failed: offer a straight retry instead of dropping the buyer on the homepage -->
+          <button
+            v-if="!isSuccess && !isPending"
+            @click="navigateTo('/Onboarding/checkout')"
+            class="btn-accent w-full py-3 text-button"
+          >
+            <Icon name="heroicons:arrow-path" class="mr-2 h-4 w-4" aria-hidden="true" />
+            Try again
+          </button>
+
+          <button
+            @click="handleReturn"
+            :class="isSuccess || isPending
+              ? 'btn-primary w-full py-3 text-button'
+              : 'btn w-full border border-secondary-300 bg-white py-3 text-button text-secondary-800 hover:bg-secondary-50 focus:ring-secondary-400'"
+          >
+            {{ isSuccess || isPending ? 'Continue' : 'Back to home' }}
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -95,8 +125,22 @@ const statusCode = route.query.status_code
 const amount = route.query.amount
 const currency = route.query.currency
 const tranId = route.query.tran_id
+const failReason = route.query.reason || ''
+const failCode = route.query.error_code || ''
 
 const isSuccess = computed(() => statusCode === '00')
+const isPending = computed(() => ['22', '33'].includes(statusCode))
+
+const heading = computed(() =>
+  isSuccess.value ? 'Payment successful' : isPending.value ? 'Payment pending' : 'Payment failed'
+)
+const subheading = computed(() =>
+  isSuccess.value
+    ? 'Your transaction has been completed successfully.'
+    : isPending.value
+      ? 'Your bank is still confirming the payment. We will update your order once it clears.'
+      : 'There was an issue processing your payment.'
+)
 const sendEmail = ref(false)
 const isDownloading = ref(false)
 
