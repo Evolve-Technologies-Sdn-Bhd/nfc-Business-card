@@ -51,57 +51,40 @@ class OnboardingController extends Controller
         $user = $request->user();
         $plan = $request->plan;
 
-        // ONE-TIME FREE TRIAL.
-        // The free account is granted once per person (email) and per device /
-        // network. When the rule is hit we refuse only the TRIAL, never the
-        // account: the user can still pick a paid plan and buy a card.
-        if ($plan === 'free') {
-            $verdict = $this->freeTrialGuard->evaluate($request, $user);
+        // ONE-TIME FREE TRIAL (config payment.subscriptions.trial_days, 14 days).
+        // Picking Free starts it now. Picking a paid plan without paying also
+        // keeps the account on the trial (counted from registration) until a
+        // card is bought. When the abuse rules (one per email / device / IP)
+        // refuse it we refuse only the TRIAL, never the account: the user can
+        // still pick a paid plan and buy a card. When the window ends with no
+        // card, free-plans:deactivate-expired withdraws the free entitlement.
+        $trial = $this->freeTrialGuard->grant(
+            $request,
+            $user,
+            $plan === 'free' ? now() : $user->created_at
+        );
 
-            if (!$verdict['allowed']) {
-                Log::info('Free trial refused', [
-                    'user_id' => $user->id,
-                    'code' => $verdict['code'] ?? null,
-                    'ip' => $request->ip(),
-                ]);
+        if ($plan === 'free' && in_array($trial['state'], ['unavailable', 'ended'], true)) {
+            Log::info('Free trial refused', [
+                'user_id' => $user->id,
+                'code' => $trial['code'] ?? null,
+                'ip' => $request->ip(),
+            ]);
 
-                return response()->json([
-                    'success' => false,
-                    'code' => $verdict['code'] ?? 'TRIAL_UNAVAILABLE',
-                    'message' => $verdict['message'] ?? 'Your free trial is no longer available. Please purchase an NFC card to continue.',
-                    'can_purchase_card' => true,
-                ], 403);
-            }
+            return response()->json([
+                'success' => false,
+                'code' => $trial['code'] ?? 'TRIAL_UNAVAILABLE',
+                'message' => $trial['message'] ?? 'Your free trial is no longer available. Please purchase an NFC card to continue.',
+                'can_purchase_card' => true,
+            ], 403);
         }
 
         try {
             DB::beginTransaction();
 
-            // The Free plan requires no payment, so it can be activated immediately.
-            //
-            // It is a TIME-LIMITED account: the user is granted a short window
-            // (config payment.subscriptions.trial_days, currently 14 days). If the
-            // window ends and no NFC card has been purchased, the scheduled job
-            // free-plans:deactivate-expired marks the account inactive (soft — login
-            // is never blocked, only the free entitlement is withdrawn).
             if ($plan === 'free') {
-                $trialDays = (int) config('payment.subscriptions.trial_days', 14);
-
-                $user->update([
-                    'subscription_plan' => 'free',
-                    'subscription_start_date' => now(),
-                    'subscription_end_date' => now()->addDays($trialDays),
-                    'subscription_active' => true,
-                    'deactivated_at' => null,
-                ]);
-
-                // Stamp the permanent ledger so this person cannot claim another
-                // free trial later (even with a different alias email).
-                $this->freeTrialGuard->claim($request, $user);
-
-                // Give the Free account its digital card, so the profile it
-                // builds can be saved, previewed and shared (link + QR) without
-                // a physical card. See DigitalCardService.
+                // The trial (plan, window, ledger claim) was granted above; hand
+                // back the digital card that stores the free profile.
                 $digitalCard = app(\App\Services\DigitalCardService::class)->ensureFor($user->refresh());
             } else {
                 // PAID plans (basic / premium / business) are NOT activated here.
@@ -112,9 +95,11 @@ class OnboardingController extends Controller
                 //   -> signed webhook -> OrderFulfilmentService creates the card(s)
                 // The fulfilled card (status payment_verified+) is what unlocks the
                 // paid features, so a user must never receive a paid plan, or an
-                // active card, simply by selecting it without paying.
+                // active card, simply by selecting it without paying. Until then
+                // the account runs on the free trial granted above.
                 Log::info("Paid plan selected (awaiting payment) for user {$user->id}", [
                     'plan' => $plan,
+                    'free_trial' => $trial['state'],
                 ]);
             }
 

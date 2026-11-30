@@ -366,22 +366,32 @@ class AuthController extends Controller
      * Verify the user's email address via signed URL from the email.
      * GET /api/email/verify/{id}/{hash}?expires=...&signature=...
      */
-    public function verifyEmail(EmailVerificationRequest $request)
+    public function verifyEmail(Request $request, $id, $hash)
     {
-        if ($request->user()->hasVerifiedEmail()) {
-            $frontend = config('services.frontend_url', env('FRONTEND_URL', 'http://localhost:3002'));
+        $frontend = config('services.frontend_url', env('FRONTEND_URL', 'http://localhost:3002'));
+
+        // The link is opened from the inbox, usually with no session or token,
+        // so the user comes from the signed URL itself (the `signed` middleware
+        // has already rejected tampered or expired links). EmailVerificationRequest
+        // needs a logged-in user and crashed with a 500 here.
+        $user = User::find($id);
+        if (!$user || !hash_equals(sha1($user->getEmailForVerification()), (string) $hash)) {
+            return redirect()->away($frontend . '/UserAccount/verify-email?error=invalid_signature');
+        }
+
+        if ($user->hasVerifiedEmail()) {
             return redirect()->away($frontend . '/UserAccount/login?email_already_verified=1');
         }
 
         try {
-            if ($request->user()->markEmailAsVerified()) {
-                event(new Verified($request->user()));
+            if ($user->markEmailAsVerified()) {
+                event(new Verified($user));
             }
 
             // Onboarding in-app notification (verified badge)
             try {
-                $this->notificationService->create($request->user(), 'email_verified', [
-                    'name' => $request->user()->first_name,
+                $this->notificationService->create($user, 'email_verified', [
+                    'name' => $user->first_name,
                 ]);
             } catch (\Throwable) {
                 // Non-blocking

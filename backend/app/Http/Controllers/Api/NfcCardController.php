@@ -67,6 +67,11 @@ class NfcCardController extends Controller
         // Free accounts that pre-date digital cards get theirs on first visit.
         app(\App\Services\DigitalCardService::class)->ensureFor($user);
 
+        // Every new account runs on the 14-day free trial until it buys a card,
+        // whatever plan it picked (or none). Counted from registration.
+        $freeTrial = app(\App\Services\FreeTrialGuard::class)->grant($request, $user, $user->created_at);
+        $user->refresh();
+
         $plan = $user->subscription_plan;
         $subActive = (bool) $user->subscription_active;
         $hasActiveAccess = in_array($plan, ['basic', 'premium', 'business'], true) && $subActive;
@@ -89,6 +94,7 @@ class NfcCardController extends Controller
                 'nfc_cards' => $user->nfcCards()->orderBy('created_at', 'desc')->get(),
                 'upgrade_required' => true,
                 'message' => 'Order an NFC card to manage it here.',
+                'free_trial' => $freeTrial,
             ]);
         }
 

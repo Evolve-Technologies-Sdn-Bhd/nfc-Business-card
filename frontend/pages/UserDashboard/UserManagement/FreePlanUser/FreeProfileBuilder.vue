@@ -337,11 +337,10 @@
                     <!-- Free accounts get a digital card automatically, so an
                          empty list means the free window has ended. -->
                     <h3 class="card-title text-warning-800">
-                      Your free profile is offline
+                      {{ freeProfileOfflineTitle }}
                     </h3>
                     <p class="text-body text-warning-700 mt-1">
-                      Your free trial has ended. Choose a plan and get an NFC card
-                      to save your profile and share it again.
+                      {{ freeProfileOfflineMessage }}
                     </p>
                     <NuxtLink
                       to="/Onboarding/plan"
@@ -2189,6 +2188,8 @@ const pageLoading = ref(true);
 const isInitialized = ref(false);
 const selectedNfcCardId = ref(null);
 const userNfcCards = ref([]);
+// Where the 14-day free trial stands (server: FreeTrialGuard::grant).
+const freeTrial = ref(null);
 const selectedCardsForDesign = ref([]);
 const applyingDesign = ref(false);
 const showApplyDesignModal = ref(false);
@@ -2387,6 +2388,19 @@ const freeProfileOffline = computed(() => {
   if (userNfcCards.value.length === 0) return true;
   const card = getSelectedCard();
   return !!card?.is_digital && card.status !== "active";
+});
+
+// The banner names the real reason the free profile is offline: only a trial
+// that actually ran its 14 days is "ended".
+const freeProfileOfflineTitle = computed(() =>
+  freeTrial.value?.state === "unavailable"
+    ? "Free trial not started"
+    : "Your free profile is offline"
+);
+const freeProfileOfflineMessage = computed(() => {
+  const trial = freeTrial.value;
+  if (trial?.state === "unavailable" && trial.message) return trial.message;
+  return "Your free trial has ended. Choose a plan and get an NFC card to save your profile and share it again.";
 });
 
 /**
@@ -5204,6 +5218,7 @@ const loadUserNfcCards = async () => {
   pageLoading.value = true;
   try {
     const response = await $api.get("/nfc-cards");
+    freeTrial.value = response?.free_trial || null;
 
     if (response.success && response.nfc_cards) {
       // Filter to show only Admin's own cards (exclude employee cards)

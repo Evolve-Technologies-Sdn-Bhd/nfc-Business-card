@@ -41,11 +41,13 @@ class DeactivateExpiredFreePlans extends Command
     {
         $dryRun = (bool) $this->option('dry-run');
         $trialDays = (int) config('payment.subscriptions.trial_days', 14);
-        $cutoff = now()->subDays($trialDays);
+        // subscription_end_date already holds start + trial_days, so the window
+        // has ended once that moment is in the past.
+        $cutoff = now();
 
         $this->info(
             ($dryRun ? '[DRY RUN] ' : '').
-            "Deactivating free accounts whose window ended on or before {$cutoff->toDateString()}..."
+            "Deactivating free accounts whose window ended on or before {$cutoff->toDateTimeString()}..."
         );
 
         $deactivated = 0;
@@ -55,7 +57,7 @@ class DeactivateExpiredFreePlans extends Command
             ->where('subscription_plan', 'free')
             ->where('subscription_active', true)
             ->whereNotNull('subscription_end_date')
-            ->whereDate('subscription_end_date', '<=', $cutoff->toDateString())
+            ->where('subscription_end_date', '<=', $cutoff)
             ->chunkById(200, function ($users) use ($dryRun, $trialDays, &$deactivated, &$keptForCards) {
                 foreach ($users as $user) {
                     /** @var User $user */
