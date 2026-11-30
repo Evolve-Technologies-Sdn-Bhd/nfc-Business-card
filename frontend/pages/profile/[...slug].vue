@@ -694,14 +694,14 @@
               backgroundSize: 'cover',
               backgroundPosition: 'center',
               transform: 'scale(1.02)',
-              filter: 'brightness(0.9)',
+              filter: 'brightness(0.85) saturate(0.95)',
             }"
           >
             <div
               :style="{
                 position: 'absolute',
                 inset: 0,
-                background: 'linear-gradient(to bottom, rgba(0,0,0,0.25) 0%, rgba(3,7,18,0.9) 100%)',
+                background: 'linear-gradient(180deg, rgba(3,7,18,0.58) 0%, rgba(3,7,18,0.72) 45%, rgba(3,7,18,0.9) 100%)',
               }"
             />
           </div>
@@ -749,6 +749,7 @@
                 : '106px 64px 70px',
               position: 'relative',
               zIndex: 1,
+              textShadow: coverBanner ? '0 1px 2px rgba(0, 0, 0, 0.45), 0 2px 18px rgba(0, 0, 0, 0.35)' : undefined,
               paddingTop: !showNfcgoBranding
                 ? (isSmallMobile ? '32px' : isPhablet ? '36px' : isMobile ? '42px' : isTablet ? '54px' : '62px')
                 : undefined,
@@ -788,7 +789,7 @@
                   position: 'absolute',
                   inset: '-14%',
                   borderRadius: '50%',
-                  background: `radial-gradient(circle at 50% 42%, ${hexToRgba(designSettings.accentColor, 0.28)} 0%, transparent 66%)`,
+                  background: `radial-gradient(circle at 50% 42%, ${hexToRgba(heroColors.accent, 0.28)} 0%, transparent 66%)`,
                   filter: 'blur(26px)',
                   opacity: imageHover ? 1 : 0.82,
                   transition: 'opacity 0.4s ease',
@@ -838,7 +839,7 @@
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  background: `radial-gradient(circle at 50% 28%, ${hexToRgba(designSettings.accentColor, 0.22)} 0%, rgba(10, 14, 20, 0.98) 64%)`,
+                  background: `radial-gradient(circle at 50% 28%, ${hexToRgba(heroColors.accent, 0.22)} 0%, rgba(10, 14, 20, 0.98) 64%)`,
                 }"
               >
                 <span
@@ -873,7 +874,7 @@
                   fontFamily: responsive.displayFont,
                   fontSize: responsive.nameSize,
                   fontWeight: 600,
-                  color: responsive.textPrimary,
+                  color: heroColors.primary,
                   marginBottom: isSmallMobile ? '14px' : isMobile ? '18px' : '22px',
                   letterSpacing: '-0.022em',
                   lineHeight: 0.98,
@@ -890,7 +891,7 @@
                     display: 'block',
                     fontStyle: 'italic',
                     fontWeight: 300,
-                    color: hexToRgba(designSettings.accentColor, 0.95),
+                    color: hexToRgba(heroColors.accent, 0.95),
                     letterSpacing: '-0.01em',
                   }"
                 >{{ heroNameLines.leading }}</span>
@@ -898,7 +899,7 @@
                      would vanish, so it uses the theme's text colour. -->
                 <span
                   :style="isLightTheme
-                    ? { display: 'block', fontWeight: 600, color: responsive.textPrimary }
+                    ? { display: 'block', fontWeight: 600, color: heroColors.primary }
                     : {
                         display: 'block',
                         fontWeight: 600,
@@ -906,6 +907,10 @@
                         WebkitBackgroundClip: 'text',
                         backgroundClip: 'text',
                         WebkitTextFillColor: 'transparent',
+                        // text-shadow bleeds through a transparent fill and greys the
+                        // letters, so use a drop-shadow filter on a cover instead.
+                        textShadow: 'none',
+                        filter: coverBanner ? 'drop-shadow(0 2px 10px rgba(0, 0, 0, 0.5))' : undefined,
                       }"
                 >{{ heroNameLines.trailing || heroNameLines.leading }}</span>
               </h1>
@@ -933,9 +938,9 @@
                   fontWeight: 600,
                   backdropFilter: 'blur(10px)',
                   WebkitBackdropFilter: 'blur(10px)',
-                  border: `1px solid ${hexToRgba(designSettings.accentColor, 0.38)}`,
-                  background: hexToRgba(designSettings.accentColor, 0.08),
-                  color: responsive.textPrimary,
+                  border: `1px solid ${hexToRgba(heroColors.accent, 0.38)}`,
+                  background: hexToRgba(heroColors.accent, 0.08),
+                  color: heroColors.primary,
                   animation: 'fadeInUp 0.6s ease-out forwards',
                   opacity: 0,
                   animationDelay: '0.3s',
@@ -943,7 +948,7 @@
                   overflowWrap: 'break-word',
                 }"
               >
-                <Icon name="heroicons:academic-cap" class="flex-shrink-0" :style="{ width: isSmallMobile ? '14px' : isMobile ? '16px' : '18px', height: isSmallMobile ? '14px' : isMobile ? '16px' : '18px', color: designSettings.accentColor }" aria-hidden="true" />
+                <Icon name="heroicons:academic-cap" class="flex-shrink-0" :style="{ width: isSmallMobile ? '14px' : isMobile ? '16px' : '18px', height: isSmallMobile ? '14px' : isMobile ? '16px' : '18px', color: heroColors.accent }" aria-hidden="true" />
                 <span :style="{ overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }">{{ profile.qualification }}</span>
               </div>
               <div
@@ -958,9 +963,9 @@
                   fontWeight: 600,
                   backdropFilter: 'blur(10px)',
                   WebkitBackdropFilter: 'blur(10px)',
-                  border: `1px solid ${hexToRgba(designSettings.accentColor, 0.38)}`,
-                  background: hexToRgba(designSettings.accentColor, 0.08),
-                  color: responsive.textPrimary,
+                  border: `1px solid ${hexToRgba(heroColors.accent, 0.38)}`,
+                  background: hexToRgba(heroColors.accent, 0.08),
+                  color: heroColors.primary,
                   animation: 'fadeInUp 0.6s ease-out forwards',
                   opacity: 0,
                   animationDelay: '0.4s',
@@ -968,7 +973,7 @@
                   overflowWrap: 'break-word',
                 }"
               >
-                <Icon name="heroicons:briefcase" class="flex-shrink-0" :style="{ width: isSmallMobile ? '14px' : isMobile ? '16px' : '18px', height: isSmallMobile ? '14px' : isMobile ? '16px' : '18px', color: designSettings.accentColor }" aria-hidden="true" />
+                <Icon name="heroicons:briefcase" class="flex-shrink-0" :style="{ width: isSmallMobile ? '14px' : isMobile ? '16px' : '18px', height: isSmallMobile ? '14px' : isMobile ? '16px' : '18px', color: heroColors.accent }" aria-hidden="true" />
                 <span :style="{ overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }">{{ profile.position }}</span>
               </div>
               <!-- Pronouns Badge -->
@@ -984,9 +989,9 @@
                   fontWeight: 600,
                   backdropFilter: 'blur(10px)',
                   WebkitBackdropFilter: 'blur(10px)',
-                  border: `1px solid ${hexToRgba(designSettings.accentColor, 0.38)}`,
-                  background: hexToRgba(designSettings.accentColor, 0.08),
-                  color: responsive.textPrimary,
+                  border: `1px solid ${hexToRgba(heroColors.accent, 0.38)}`,
+                  background: hexToRgba(heroColors.accent, 0.08),
+                  color: heroColors.primary,
                   animation: 'fadeInUp 0.6s ease-out forwards',
                   opacity: 0,
                   animationDelay: '0.5s',
@@ -994,7 +999,7 @@
                   overflowWrap: 'break-word',
                 }"
               >
-                <Icon name="heroicons:user" class="flex-shrink-0" :style="{ width: isSmallMobile ? '14px' : isMobile ? '16px' : '18px', height: isSmallMobile ? '14px' : isMobile ? '16px' : '18px', color: designSettings.accentColor }" aria-hidden="true" />
+                <Icon name="heroicons:user" class="flex-shrink-0" :style="{ width: isSmallMobile ? '14px' : isMobile ? '16px' : '18px', height: isSmallMobile ? '14px' : isMobile ? '16px' : '18px', color: heroColors.accent }" aria-hidden="true" />
                 <span :style="{ overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }">{{ profile.pronouns }}</span>
               </div>
             </div>
@@ -1020,14 +1025,14 @@
                 <span
                   v-if="i > 0"
                   aria-hidden="true"
-                  :style="{ width: '4px', height: '4px', borderRadius: '50%', background: responsive.textMuted, opacity: 0.55 }"
+                  :style="{ width: '4px', height: '4px', borderRadius: '50%', background: heroColors.muted, opacity: 0.55 }"
                 />
                 <span
                   :style="{
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '6px',
-                    color: responsive.textMuted,
+                    color: heroColors.muted,
                     fontSize: responsive.smallSize,
                     fontWeight: 500,
                     letterSpacing: '0.2px',
@@ -1035,7 +1040,7 @@
                     overflowWrap: 'break-word',
                   }"
                 >
-                  <Icon :name="item.icon" :style="{ width: '14px', height: '14px', color: designSettings.accentColor }" aria-hidden="true" />
+                  <Icon :name="item.icon" :style="{ width: '14px', height: '14px', color: heroColors.accent }" aria-hidden="true" />
                   {{ item.label }}
                 </span>
               </template>
@@ -1045,7 +1050,7 @@
             <p
               v-if="profile.tagline"
               :style="{
-                color: responsive.textMuted,
+                color: heroColors.muted,
                 fontSize: responsive.bodySize,
                 fontStyle: 'italic',
                 marginTop: isSmallMobile ? '14px' : isPhablet ? '16px' : '20px',
@@ -1117,15 +1122,15 @@
                   padding: isMobile ? '14px 22px' : '15px 26px',
                   borderRadius: '999px',
                   background: 'rgba(255, 255, 255, 0.04)',
-                  border: `1px solid ${hexToRgba(designSettings.accentColor, 0.45)}`,
-                  color: responsive.textPrimary,
+                  border: `1px solid ${hexToRgba(heroColors.accent, 0.45)}`,
+                  color: heroColors.primary,
                   fontSize: isMobile ? '14px' : '15px',
                   fontWeight: 600,
                   cursor: 'pointer',
                   transition: 'transform 0.25s ease, background 0.25s ease',
                 }"
               >
-                <Icon name="heroicons:share" :style="{ width: '17px', height: '17px', color: designSettings.accentColor }" aria-hidden="true" />
+                <Icon name="heroicons:share" :style="{ width: '17px', height: '17px', color: heroColors.accent }" aria-hidden="true" />
                 Share Profile
               </button>
             </div>
@@ -3389,115 +3394,44 @@
               paddingBottom: isSmallMobile ? '10px' : '12px',
               borderBottom: 'none',
             }">
-              <Icon name="heroicons:bolt" :style="{ width: isSmallMobile ? '15px' : '17px', height: isSmallMobile ? '15px' : '17px', color: designSettings.accentColor }" aria-hidden="true" />
+              <Icon name="heroicons:bolt" :style="{ width: isSmallMobile ? '15px' : '17px', height: isSmallMobile ? '15px' : '17px', color: quickActionTheme.accent }" aria-hidden="true" />
               <span :style="{ color: responsive.textMuted, fontSize: isSmallMobile ? '11px' : '12px', fontWeight: 600, letterSpacing: '0.16em', textTransform: 'uppercase' }">Quick Actions</span>
             </div>
             
-            <!-- Buttons Grid -->
-            <div :style="{ display: 'grid', gridTemplateColumns: isSmallMobile && quickActionCount > 4 ? '1fr' : 'repeat(2, 1fr)', gap: isSmallMobile ? '10px' : '12px' }">
-              
-              <!-- vCard Button -->
+            <!-- Buttons Grid — colours come from quickActionTheme so every tile
+                 stays legible whatever background / accent the owner picks. -->
+            <div
+              class="qa-grid"
+              :style="{
+                gridTemplateColumns: isSmallMobile && quickActionCount > 4 ? '1fr' : 'repeat(2, 1fr)',
+                gap: isSmallMobile ? '10px' : '12px',
+                '--qa-surface': quickActionTheme.surface,
+                '--qa-surface-hover': quickActionTheme.surfaceHover,
+                '--qa-border': quickActionTheme.border,
+                '--qa-border-hover': quickActionTheme.borderHover,
+                '--qa-icon-bg': quickActionTheme.iconBg,
+                '--qa-icon-fg': quickActionTheme.iconFg,
+                '--qa-label': quickActionTheme.label,
+                '--qa-hint': quickActionTheme.hint,
+                '--qa-focus': quickActionTheme.focus,
+                '--qa-shadow': quickActionTheme.shadow,
+              }"
+            >
               <button
-                v-if="isFeatureEnabled('vcard_download')"
-                @click="saveContact"
-                :style="{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '10px',
-                  padding: '20px 12px',
-                  background: 'transparent',
-                  border: `1px solid ${hexToRgba(designSettings.accentColor, 0.22)}`,
-                  borderRadius: '14px',
-                  cursor: 'pointer',
-                  transition: 'all 0.3s',
-                }"
-                @mouseover="(e) => { e.currentTarget.style.background = hexToRgba(designSettings.accentColor, 0.07); e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.borderColor = hexToRgba(designSettings.accentColor, 0.5); }"
-                @mouseout="(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.borderColor = hexToRgba(designSettings.accentColor, 0.22); }"
+                v-for="tile in quickActionTiles"
+                :key="tile.key"
+                type="button"
+                class="qa-tile"
+                :aria-label="`${tile.label} — ${tile.hint}`"
+                @click="tile.onClick"
               >
-                <div :style="{ width: '46px', height: '46px', background: 'transparent', border: `1px solid ${hexToRgba(designSettings.accentColor, 0.45)}`, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: designSettings.accentColor }">
-                  <Icon name="heroicons:arrow-down-tray" :style="{ width: '20px', height: '20px' }" aria-hidden="true" />
-                </div>
-                <span :style="{ color: responsive.textPrimary, fontSize: '13px', fontWeight: 600 }">Save Contact</span>
-              </button>
-
-              <!-- Contact Form Button -->
-              <button
-                v-if="isFeatureEnabled('contact_form')"
-                @click="showContactForm = true"
-                :style="{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '10px',
-                  padding: '20px 12px',
-                  background: 'transparent',
-                  border: `1px solid ${hexToRgba(designSettings.accentColor, 0.22)}`,
-                  borderRadius: '14px',
-                  cursor: 'pointer',
-                  transition: 'all 0.3s',
-                }"
-                @mouseover="(e) => { e.currentTarget.style.background = hexToRgba(designSettings.accentColor, 0.07); e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.borderColor = hexToRgba(designSettings.accentColor, 0.5); }"
-                @mouseout="(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.borderColor = hexToRgba(designSettings.accentColor, 0.22); }"
-              >
-                <div :style="{ width: '46px', height: '46px', background: 'transparent', border: `1px solid ${hexToRgba(designSettings.accentColor, 0.45)}`, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: designSettings.accentColor }">
-                  <Icon name="heroicons:envelope" :style="{ width: '20px', height: '20px' }" aria-hidden="true" />
-                </div>
-                <span :style="{ color: responsive.textPrimary, fontSize: '13px', fontWeight: 600 }">Message</span>
-              </button>
-
-              <!-- QR Code Button -->
-              <button
-                v-if="isFeatureEnabled('qr_code')"
-                @click="showQRCode = true"
-                :style="{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '10px',
-                  padding: '20px 12px',
-                  background: 'transparent',
-                  border: `1px solid ${hexToRgba(designSettings.accentColor, 0.22)}`,
-                  borderRadius: '14px',
-                  cursor: 'pointer',
-                  transition: 'all 0.3s',
-                }"
-                @mouseover="(e) => { e.currentTarget.style.background = hexToRgba(designSettings.accentColor, 0.07); e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.borderColor = hexToRgba(designSettings.accentColor, 0.5); }"
-                @mouseout="(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.borderColor = hexToRgba(designSettings.accentColor, 0.22); }"
-              >
-                <div :style="{ width: '46px', height: '46px', background: 'transparent', border: `1px solid ${hexToRgba(designSettings.accentColor, 0.45)}`, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: designSettings.accentColor }">
-                  <Icon name="heroicons:qr-code" :style="{ width: '20px', height: '20px' }" aria-hidden="true" />
-                </div>
-                <span :style="{ color: responsive.textPrimary, fontSize: '13px', fontWeight: 600 }">QR Code</span>
-              </button>
-
-              <!-- Social Sharing Button -->
-              <button
-                v-if="isFeatureEnabled('social_sharing')"
-                @click="showSocialShare = true"
-                :style="{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '10px',
-                  padding: '20px 12px',
-                  background: 'transparent',
-                  border: `1px solid ${hexToRgba(designSettings.accentColor, 0.22)}`,
-                  borderRadius: '14px',
-                  cursor: 'pointer',
-                  transition: 'all 0.3s',
-                }"
-                @mouseover="(e) => { e.currentTarget.style.background = hexToRgba(designSettings.accentColor, 0.07); e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.borderColor = hexToRgba(designSettings.accentColor, 0.5); }"
-                @mouseout="(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.borderColor = hexToRgba(designSettings.accentColor, 0.22); }"
-              >
-                <div :style="{ width: '46px', height: '46px', background: 'transparent', border: `1px solid ${hexToRgba(designSettings.accentColor, 0.45)}`, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: designSettings.accentColor }">
-                  <Icon name="heroicons:share" :style="{ width: '20px', height: '20px' }" aria-hidden="true" />
-                </div>
-                <span :style="{ color: responsive.textPrimary, fontSize: '13px', fontWeight: 600 }">Share</span>
+                <span class="qa-icon" aria-hidden="true">
+                  <Icon :name="tile.icon" style="width: 22px; height: 22px" />
+                </span>
+                <span class="qa-text">
+                  <span class="qa-label">{{ tile.label }}</span>
+                  <span class="qa-hint">{{ tile.hint }}</span>
+                </span>
               </button>
             </div>
 
@@ -5360,18 +5294,23 @@ const hasBlogData = computed(() => {
 
 // Main section visibility
 // Note: companyTeam and profileAchievements are the combined section IDs from Layout Designer
-const showCompanySection = computed(() => hasCompanyData.value && isSubSectionVisible('companyTeam', 'company'));
+// Builder sections the owner's plan includes (from the landing-page API). A section
+// missing here was switched off for this plan by the admin, so it stays hidden even
+// if data was saved earlier (e.g. a trial or a downgrade). null = allow all.
+const planSections = ref(null);
+const planAllows = (key) => !planSections.value || planSections.value.includes(key);
+const showCompanySection = computed(() => planAllows('company') && hasCompanyData.value && isSubSectionVisible('companyTeam', 'company'));
 const showAboutSection = computed(() => hasAboutData.value && isSubSectionVisible('profileAchievements', 'about'));
-const showServicesSection = computed(() => hasServicesData.value && isSectionVisible('services'));
+const showServicesSection = computed(() => planAllows('services') && hasServicesData.value && isSectionVisible('services'));
 const showContactSection = computed(() => hasContactData.value && isSectionVisible('contact'));
 const showLocationSection = computed(() => hasLocationData.value && isSectionVisible('location'));
 const showSocialSection = computed(() => hasSocialData.value && isSectionVisible('social'));
 const showGallerySection = computed(() => hasGalleryData.value && isSectionVisible('gallery'));
-const showPortfolioSection = computed(() => hasPortfolioData.value && isSectionVisible('portfolio'));
-const showBlogSection = computed(() => hasBlogData.value && isSectionVisible('blog'));
+const showPortfolioSection = computed(() => planAllows('portfolio') && hasPortfolioData.value && isSectionVisible('portfolio'));
+const showBlogSection = computed(() => planAllows('blog') && hasBlogData.value && isSectionVisible('blog'));
 
 // Sub-section visibility (within combined cards)
-const showTeamSection = computed(() => hasTeamData.value && isSubSectionVisible('companyTeam', 'team'));
+const showTeamSection = computed(() => planAllows('company') && hasTeamData.value && isSubSectionVisible('companyTeam', 'team'));
 const showEducationSection = computed(() => (profile.value.education?.length > 0 || profile.value.certifications?.length > 0) && isSubSectionVisible('profileAchievements', 'education'));
 const showAwardsSection = computed(() => awards.value.length > 0 && isSubSectionVisible('profileAchievements', 'awards'));
 
@@ -5445,7 +5384,7 @@ const heroMeta = computed(() => {
 
   // Company name (respects companyTeam > company field layout when configured)
   const companyName = (company.value.name || "").trim();
-  if (companyName && isFieldVisible("companyTeam", "companyName")) {
+  if (companyName && planAllows("company") && isFieldVisible("companyTeam", "companyName")) {
     out.push({ icon: "heroicons:building-office-2", label: companyName });
   }
 
@@ -5753,6 +5692,85 @@ const applyPreviewFeatureRules = (data) => {
 const quickActionKeys = ['vcard_download', 'contact_form', 'qr_code', 'social_sharing', 'booking_integration'];
 const hasQuickActions = computed(() => quickActionKeys.some(key => isFeatureEnabled(key)));
 const quickActionCount = computed(() => quickActionKeys.filter(key => isFeatureEnabled(key)).length);
+
+// ---- Quick Actions tiles: theme-safe colours ----
+// The owner picks text + accent colours freely, so an accent can end up almost
+// the same as the panel behind it. We infer the panel from the text colour
+// (text is always chosen to read on it) and only use the accent where it has
+// enough contrast; otherwise we fall back to the text colour itself.
+const qaParseHex = (hex) => {
+  let h = String(hex || '').replace('#', '').trim();
+  if (h.length === 3) h = h.split('').map(c => c + c).join('');
+  if (!/^[0-9a-f]{6}$/i.test(h)) return null;
+  return [0, 2, 4].map(i => parseInt(h.substring(i, i + 2), 16));
+};
+const qaLuminance = ([r, g, b]) => {
+  const ch = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b);
+};
+const qaContrast = (a, b) => {
+  const [l1, l2] = [qaLuminance(a), qaLuminance(b)].sort((x, y) => y - x);
+  return (l1 + 0.05) / (l2 + 0.05);
+};
+const qaRgba = ([r, g, b], a) => `rgba(${r}, ${g}, ${b}, ${a})`;
+
+const quickActionTheme = computed(() => {
+  const text = qaParseHex(designSettings.textColor) || [255, 255, 255];
+  const lightText = qaLuminance(text) > 0.4;
+  // Approximate panel the tiles sit on (matches the ink / paper card surfaces).
+  const panel = lightText ? [13, 17, 23] : [247, 245, 240];
+  const accentRaw = qaParseHex(designSettings.accentColor);
+  const accent = accentRaw && qaContrast(accentRaw, panel) >= 3 ? accentRaw : text;
+  // Icon glyph sits on a solid accent disc: pick black or white for contrast.
+  const iconFg = qaContrast(accent, [255, 255, 255]) >= qaContrast(accent, [17, 17, 17])
+    ? '#ffffff' : '#111111';
+
+  return {
+    accent: qaRgba(accent, 1),
+    surface: qaRgba(text, lightText ? 0.06 : 0.04),
+    surfaceHover: qaRgba(accent, lightText ? 0.14 : 0.1),
+    border: qaRgba(text, lightText ? 0.18 : 0.16),
+    borderHover: qaRgba(accent, 0.75),
+    iconBg: qaRgba(accent, 1),
+    iconFg,
+    label: qaRgba(text, 0.95),
+    hint: qaRgba(text, 0.62),
+    focus: qaRgba(accent, 0.9),
+    shadow: lightText ? 'rgba(0, 0, 0, 0.45)' : 'rgba(28, 26, 21, 0.18)',
+  };
+});
+
+
+// ---- Hero colours ----
+// With a cover banner the hero sits on a dark scrim, so the owner's text colour
+// (often near-black on light themes) would vanish. Switch the hero to a light
+// palette there and keep the accent only if it still reads on the dark scrim.
+const heroColors = computed(() => {
+  if (!coverBanner.value) {
+    return {
+      primary: responsive.value.textPrimary,
+      muted: responsive.value.textMuted,
+      accent: designSettings.accentColor,
+    };
+  }
+  const scrim = [8, 12, 22];
+  const accentRaw = qaParseHex(designSettings.accentColor);
+  const accent = accentRaw && qaContrast(accentRaw, scrim) >= 3.5
+    ? designSettings.accentColor
+    : '#e3c88f'; // light brass — readable on the dark scrim
+  return {
+    primary: 'rgba(255, 255, 255, 0.97)',
+    muted: 'rgba(255, 255, 255, 0.82)',
+    accent,
+  };
+});
+// One entry per enabled tile, in the original order.
+const quickActionTiles = computed(() => [
+  { key: 'vcard_download', icon: 'heroicons:arrow-down-tray', label: 'Save Contact', hint: 'Add to phone', onClick: () => saveContact() },
+  { key: 'contact_form', icon: 'heroicons:envelope', label: 'Message', hint: 'Send a note', onClick: () => { showContactForm.value = true; } },
+  { key: 'qr_code', icon: 'heroicons:qr-code', label: 'QR Code', hint: 'Scan to open', onClick: () => { showQRCode.value = true; } },
+  { key: 'social_sharing', icon: 'heroicons:share', label: 'Share', hint: 'Send this card', onClick: () => { showSocialShare.value = true; } },
+].filter(t => isFeatureEnabled(t.key)));
 
 // Load preview data from localStorage (matches BusinessProfileBuilder.vue profileData structure)
 const loadPreviewData = (data) => {
@@ -6605,6 +6623,8 @@ const loadProfileData = async () => {
       }
       // Server-resolved on/off for the public actions (plan + admin toggle +
       // owner switch). Authoritative over the raw saved flags above.
+      // Sections the owner's plan may show (null = no restriction, e.g. Live Preview).
+      planSections.value = Array.isArray(response.sections) ? response.sections : null;
       if (response.effective_features && typeof response.effective_features === 'object') {
         features.value = { ...features.value, ...response.effective_features };
       }
@@ -7240,6 +7260,72 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+/* ---- Quick Actions tiles (colours injected as CSS vars from quickActionTheme) ---- */
+.qa-grid {
+  display: grid;
+}
+.qa-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 128px;
+  padding: 20px 12px 18px;
+  background: var(--qa-surface);
+  border: 1px solid var(--qa-border);
+  border-radius: 16px;
+  cursor: pointer;
+  text-align: center;
+  box-shadow: 0 10px 24px -18px var(--qa-shadow);
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.qa-tile:hover {
+  background: var(--qa-surface-hover);
+  border-color: var(--qa-border-hover);
+  transform: translateY(-2px);
+  box-shadow: 0 16px 30px -18px var(--qa-shadow);
+}
+.qa-tile:active {
+  transform: translateY(0) scale(0.98);
+}
+.qa-tile:focus-visible {
+  outline: 2px solid var(--qa-focus);
+  outline-offset: 3px;
+}
+.qa-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--qa-icon-bg);
+  color: var(--qa-icon-fg);
+  box-shadow: 0 6px 16px -8px var(--qa-icon-bg);
+}
+.qa-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.qa-label {
+  color: var(--qa-label);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+.qa-hint {
+  color: var(--qa-hint);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+@media (prefers-reduced-motion: reduce) {
+  .qa-tile, .qa-tile:hover, .qa-tile:active { transition: none; transform: none; }
+}
+
 /* No scoped styles needed - all styles are inline */
 @keyframes fireflyFloat { 0%{transform:translate3d(0,0,0) scale(1);} 50%{transform:translate3d(14px,-22px,0) scale(1.1);} 100%{transform:translate3d(-10px,12px,0) scale(0.95);} }
 @keyframes liquidDriftA { 0%,100%{transform:translate3d(0,0,0) scale(1) rotate(0);} 33%{transform:translate3d(18px,-26px,0) scale(1.08) rotate(12deg);} 66%{transform:translate3d(-14px,14px,0) scale(0.94) rotate(-10deg);} }

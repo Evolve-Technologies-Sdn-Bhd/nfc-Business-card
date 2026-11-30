@@ -804,7 +804,7 @@ const saveCardInfo = async () => {
     // already holds everything, so the step still succeeds.
     if (isGuest.value) {
       $toast.success("Card information saved successfully!");
-      return;
+      return true;
     }
 
     // Call backend API to save card information
@@ -826,6 +826,7 @@ const saveCardInfo = async () => {
     });
 
     $toast.success("Card information saved successfully!");
+    return true;
   } catch (error) {
     console.error("Save card info error:", error);
 
@@ -856,6 +857,7 @@ const saveCardInfo = async () => {
         "Failed to save card information. Please try again.";
       $toast.error(message);
     }
+    return false;
   }
 };
 
@@ -984,8 +986,9 @@ const goBack = () => {
 
 // Proceed to payment
 const proceedToPayment = async () => {
-  // Save current data
-  await saveCardInfo();
+  // Save current data; stop here if the server rejected it (the toast says why).
+  const saved = await saveCardInfo();
+  if (!saved) return;
 
   // Upload designs if custom method
   const uploadSuccess = await uploadCardDesigns();

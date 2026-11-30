@@ -543,6 +543,7 @@ class PaymentController extends Controller
         ]);
 
         if ($validator->fails()) {
+            Log::warning('calculate-fees rejected', ['input' => $request->only('amount', 'currency', 'payment_rail'), 'errors' => $validator->errors()->toArray()]);
             return response()->json([
                 'success' => false,
                 'errors' => $validator->errors(),
