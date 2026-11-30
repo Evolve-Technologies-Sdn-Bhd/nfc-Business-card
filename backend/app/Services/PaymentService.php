@@ -144,6 +144,27 @@ class PaymentService
         return $this->initiateFiuuPayment($user, $data, $channel);
     }
 
+
+    /**
+     * Log loudly when a non-local environment would hand Fiuu a localhost
+     * return / notification URL (FIUU_BASE_URL not set for this server).
+     */
+    protected function warnIfLocalWebhookUrls(): void
+    {
+        if (app()->environment('local', 'testing')) {
+            return;
+        }
+
+        foreach (['return_url', 'notification_url'] as $key) {
+            $host = parse_url((string) ($this->config[$key] ?? ''), PHP_URL_HOST);
+            if (in_array($host, ['localhost', '127.0.0.1', '::1'], true) || $host === null) {
+                Log::critical('Fiuu webhook URL points to localhost — set FIUU_BASE_URL to this server\'s public URL and run php artisan config:cache', [
+                    'key' => $key,
+                    'url' => $this->config[$key] ?? null,
+                ]);
+            }
+        }
+    }
     /**
      * Verify Notification Signature (Server-to-Server)
      * Formula:
@@ -194,6 +215,11 @@ class PaymentService
 
             // Generate vcode
             $vcode = $this->generateVcode($amount, $orderId, $currency);
+
+            // Fiuu sends the buyer (returnurl) and its server notice (callbackurl)
+            // to these URLs. Left at a localhost value on a live server, every
+            // buyer lands on their own machine and the order never updates.
+            $this->warnIfLocalWebhookUrls();
 
             // Construct Payment URL with parameters
             $paymentUrl = $this->getPaymentUrl() . $this->config['merchant_id'] . '/?' . http_build_query([

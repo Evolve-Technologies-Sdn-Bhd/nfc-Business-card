@@ -3385,17 +3385,26 @@
             borderTop: `1px solid ${hexToRgba(designSettings.accentColor, 0.14)}`,
             paddingTop: isSmallMobile ? '22px' : '28px',
           }">
-            <!-- Section Title -->
-            <div :style="{ 
-              display: 'flex', 
-              alignItems: 'center', 
-              gap: isSmallMobile ? '6px' : '8px', 
-              marginBottom: isSmallMobile ? '12px' : '16px',
-              paddingBottom: isSmallMobile ? '10px' : '12px',
-              borderBottom: 'none',
-            }">
-              <Icon name="heroicons:bolt" :style="{ width: isSmallMobile ? '15px' : '17px', height: isSmallMobile ? '15px' : '17px', color: quickActionTheme.accent }" aria-hidden="true" />
-              <span :style="{ color: responsive.textMuted, fontSize: isSmallMobile ? '11px' : '12px', fontWeight: 600, letterSpacing: '0.16em', textTransform: 'uppercase' }">Quick Actions</span>
+            <!-- Section Title — matches the other section headers (icon plate +
+                 serif title) with a one-line hint of what the tiles do. -->
+            <div
+              class="qa-head"
+              :style="{
+                marginBottom: isSmallMobile ? '14px' : '18px',
+                '--qa-head-accent': quickActionTheme.accent,
+                '--qa-head-plate': quickActionTheme.surfaceHover,
+                '--qa-head-plate-border': quickActionTheme.borderHover,
+                '--qa-head-title': quickActionTheme.label,
+                '--qa-head-sub': quickActionTheme.hint,
+              }"
+            >
+              <span class="qa-head-plate" aria-hidden="true">
+                <Icon name="heroicons:bolt" style="width: 20px; height: 20px" />
+              </span>
+              <div class="qa-head-text">
+                <h2 class="qa-head-title" :style="{ fontFamily: responsive.displayFont, fontSize: responsive.h2Size }">Quick Actions</h2>
+                <p class="qa-head-sub">Save, share or reach out in one tap</p>
+              </div>
             </div>
             
             <!-- Buttons Grid — colours come from quickActionTheme so every tile
@@ -7260,6 +7269,50 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+/* ---- Quick Actions header ---- */
+.qa-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.qa-head-plate {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--qa-head-accent);
+  background: var(--qa-head-plate);
+  border: 1px solid var(--qa-head-plate-border);
+}
+.qa-head-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.qa-head-title {
+  margin: 0;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.1;
+  color: var(--qa-head-title);
+}
+.qa-head-sub {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--qa-head-sub);
+}
+@media (max-width: 374px) {
+  .qa-head { gap: 12px; }
+  .qa-head-plate { width: 36px; height: 36px; border-radius: 12px; }
+  .qa-head-sub { font-size: 12px; }
+}
+
 /* ---- Quick Actions tiles (colours injected as CSS vars from quickActionTheme) ---- */
 .qa-grid {
   display: grid;
