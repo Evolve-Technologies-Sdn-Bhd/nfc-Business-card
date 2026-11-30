@@ -58,8 +58,13 @@ class FiuuWebhookController extends Controller
         // came from Fiuu. The server-to-server notification webhook remains the
         // authoritative path whenever the signature cannot be verified.
         $isValid = false;
+        // Fiuu signs the return with the same key0/key1 (secret key) scheme as the
+        // notification — not the vcode formula used when the payment is created.
         if ($amount && $orderId && $skey) {
-            $isValid = $this->paymentService->verifySkey((float) $amount, $orderId, $skey, $currency);
+            $isValid = $this->paymentService->verifyNotificationSignature($request->all());
+            if (!$isValid) {
+                Log::warning('Fiuu return skey mismatch', ['order_id' => $orderId]);
+            }
         }
 
         if (!$isValid) {
@@ -120,6 +125,22 @@ class FiuuWebhookController extends Controller
                     'error' => $e->getMessage()
                 ]);
             }
+        }
+
+        // A verified failure: record it so the order doesn't sit at "pending"
+        // when the notification webhook can't reach us (e.g. local development).
+        if ($isValid && $status === '11' && $transaction && !in_array($transaction->status, ['succeeded', 'failed'], true)) {
+            $transaction->update([
+                'status' => 'failed',
+                'failure_code' => $request->input('error_code'),
+                'failure_message' => $errorDesc,
+                'metadata' => array_merge($transaction->metadata ?? [], [
+                    'fiuu_tran_id' => $tranId,
+                    'fiuu_channel' => $channel,
+                    'fiuu_status_code' => $status,
+                    'return_url_received_at' => now()->toIso8601String(),
+                ]),
+            ]);
         }
 
         $statusClass = match ($status) {
