@@ -18,15 +18,28 @@
         <h2 class="gallery-sub">Premium card materials</h2>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-10">
           <div
-            v-for="m in cardMaterials"
-            :key="m.name"
+            v-for="m in materials"
+            :key="m.key"
             class="material-item group cursor-pointer"
             data-reveal
           >
             <div class="material-stage">
               <div class="nfc-mock material-card">
-                <!-- Front -->
-                <div class="nfc-mock__face" :class="m.face">
+                <!-- Front: uploaded photo, else the CSS mock -->
+                <div
+                  v-if="m.frontImage"
+                  class="nfc-mock__face !p-0"
+                  :class="m.face"
+                >
+                  <img
+                    :src="getImageUrl(m.frontImage)"
+                    :alt="`${m.name} card, front`"
+                    class="absolute inset-0 h-full w-full object-cover"
+                    loading="lazy"
+                  />
+                  <div class="nfc-mock__sheen"></div>
+                </div>
+                <div v-else class="nfc-mock__face" :class="m.face">
                   <div class="nfc-mock__sheen"></div>
                   <div class="relative z-10 flex items-center justify-between">
                     <span class="nfc-mock__brand" :class="m.accent">NFCGo</span>
@@ -51,8 +64,21 @@
                     </div>
                   </div>
                 </div>
-                <!-- Back -->
-                <div class="nfc-mock__face nfc-mock__face--back" :class="m.face">
+                <!-- Back: uploaded photo, else the CSS mock -->
+                <div
+                  v-if="m.backImage"
+                  class="nfc-mock__face nfc-mock__face--back !p-0"
+                  :class="m.face"
+                >
+                  <img
+                    :src="getImageUrl(m.backImage)"
+                    :alt="`${m.name} card, back`"
+                    class="absolute inset-0 h-full w-full object-cover"
+                    loading="lazy"
+                  />
+                  <div class="nfc-mock__sheen"></div>
+                </div>
+                <div v-else class="nfc-mock__face nfc-mock__face--back" :class="m.face">
                   <div class="nfc-mock__sheen"></div>
                   <div class="relative z-10 flex items-center justify-between">
                     <span class="nfc-mock__brand" :class="m.accent">{{
@@ -81,7 +107,7 @@
             <div class="mt-6">
               <div class="flex items-start justify-between gap-3">
                 <h3 class="text-xl font-semibold text-white">{{ m.name }}</h3>
-                <span class="material-badge" :class="m.badgeClass">{{
+                <span v-if="m.badge" class="material-badge" :class="m.badgeClass">{{
                   m.badge
                 }}</span>
               </div>
@@ -274,8 +300,10 @@ const config = useRuntimeConfig();
 
 const { openContactModal } = usePublicUi();
 
-// Card material showcase (rendered as pure-CSS card mockups)
-const cardMaterials = [
+// Card material showcase. Comes from the admin card types (Configuration →
+// Plan Pricing, "Show on homepage"); this list is only the fallback when that
+// call fails or returns nothing.
+const fallbackMaterials = [
   {
     name: "Classic PVC",
     tagline:
@@ -316,6 +344,65 @@ const cardMaterials = [
     sampleRole: "Job Title",
   },
 ];
+
+// How each CSS finish draws its mock card and badge.
+const FINISH_STYLES = {
+  pvc: {
+    face: "lp-face-pvc",
+    accent: "text-secondary-900",
+    sub: "text-secondary-500",
+    badgeClass: "text-[color:var(--brass-200)]",
+  },
+  metal: {
+    face: "lp-face-metal",
+    accent: "text-white",
+    sub: "text-white/60",
+    badgeClass: "text-[color:var(--brass)]",
+  },
+  bamboo: {
+    face: "lp-face-bamboo",
+    accent: "text-secondary-900",
+    sub: "text-secondary-600",
+    badgeClass: "text-[#9db98f]",
+  },
+};
+
+const formatPrice = (price, currency) => {
+  const n = Number(price);
+  const amount = Number.isInteger(n) ? String(n) : n.toFixed(2);
+  return currency === "MYR" ? `RM${amount}` : `${currency} ${amount}`;
+};
+
+const toMaterial = (type, currency) => ({
+  key: `type-${type.id}`,
+  name: type.name,
+  tagline: type.description || "",
+  price: formatPrice(type.price, currency),
+  badge: type.badge,
+  ...(FINISH_STYLES[type.finish] || FINISH_STYLES.pvc),
+  frontImage: type.front_image_url || null,
+  backImage: type.back_image_url || null,
+  sampleName: "Your Name",
+  sampleRole: "Job Title",
+});
+
+const materials = ref(
+  fallbackMaterials.map((m) => ({ ...m, key: m.name, frontImage: null, backImage: null }))
+);
+
+const loadMaterials = async () => {
+  try {
+    const res = await $api.get("/payment/card-types");
+    const list = Array.isArray(res?.data) ? res.data : [];
+    if (list.length) {
+      const currency = res?.currency || "MYR";
+      materials.value = list.map((t) => toMaterial(t, currency));
+      nextTick(setupReveal);
+    }
+  } catch (error) {
+    console.error("Failed to load card materials:", error);
+  }
+};
 
 // Ready-made design presets (rendered as pure-CSS card faces).
 // Used as a graceful fallback when the template library is empty.
@@ -404,6 +491,9 @@ const loadDesignTemplates = async () => {
   }
 };
 
-onMounted(loadDesignTemplates);
+onMounted(() => {
+  loadMaterials();
+  loadDesignTemplates();
+});
 
 </script>

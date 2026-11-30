@@ -541,6 +541,8 @@ Route::middleware(['auth:sanctum', 'admin', \App\Http\Middleware\LogActivity::cl
         Route::post('/card-types', [\App\Http\Controllers\Api\Admin\CardTypeController::class, 'store']);
         Route::put('/card-types/{cardType}', [\App\Http\Controllers\Api\Admin\CardTypeController::class, 'update']);
         Route::delete('/card-types/{cardType}', [\App\Http\Controllers\Api\Admin\CardTypeController::class, 'destroy']);
+        Route::post('/card-types/{cardType}/image', [\App\Http\Controllers\Api\Admin\CardTypeController::class, 'uploadImage']);
+        Route::delete('/card-types/{cardType}/image/{side}', [\App\Http\Controllers\Api\Admin\CardTypeController::class, 'deleteImage']);
         Route::get('/checkout-settings', [\App\Http\Controllers\Api\Admin\CardTypeController::class, 'getSettings']);
         Route::put('/checkout-settings', [\App\Http\Controllers\Api\Admin\CardTypeController::class, 'updateSettings']);
     });
@@ -671,6 +673,8 @@ Route::get('/plan-prices/public', [PlanPriceController::class, 'publicPrices']);
 Route::prefix('payment')->group(function () {
     Route::get('/rails', [PaymentController::class, 'getPaymentRails']);
     Route::get('/config', [PaymentController::class, 'getCheckoutConfig']);
+    // Homepage "Premium card materials" section (card types marked for the homepage)
+    Route::get('/card-types', [\App\Http\Controllers\Api\Admin\CardTypeController::class, 'showcase']);
     Route::post('/calculate-fees', [PaymentController::class, 'calculateFees']);
 });
 

@@ -41,10 +41,24 @@
           <tbody class="divide-y divide-secondary-100">
             <tr v-for="type in cardTypes" :key="type.id">
               <td class="px-4 py-3">
-                <p class="font-semibold text-secondary-900">{{ type.name }}</p>
+                <div class="flex items-center gap-3">
+                  <img
+                    v-if="type.front_image_url"
+                    :src="imageUrl(type.front_image_url)"
+                    :alt="`${type.name} front`"
+                    class="h-9 w-14 shrink-0 rounded object-cover ring-1 ring-secondary-200"
+                  />
+                  <span v-else class="h-9 w-14 shrink-0 rounded ring-1 ring-secondary-200" :class="finishSwatch[type.finish] || finishSwatch.pvc"></span>
+                  <div class="min-w-0">
+                <p class="font-semibold text-secondary-900">
+                  {{ type.name }}
+                  <span v-if="type.show_on_homepage" class="ml-1 text-caption font-normal text-info-600">· on homepage</span>
+                </p>
                 <p class="text-caption text-secondary-500">
                   {{ type.material || '—' }}<span v-if="type.description"> · {{ type.description }}</span>
                 </p>
+                  </div>
+                </div>
               </td>
               <td class="px-4 py-3 font-semibold text-secondary-900">
                 {{ currency }} {{ Number(type.price).toFixed(2) }}
@@ -173,7 +187,7 @@
         class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
         @click.self="formOpen = false"
       >
-        <div class="w-full max-w-lg rounded-2xl bg-white shadow-xl" role="dialog" aria-modal="true">
+        <div class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white shadow-xl" role="dialog" aria-modal="true">
           <div class="border-b border-secondary-200 px-6 py-4">
             <h3 class="admin-panel-title">{{ form.id ? 'Edit card type' : 'Add card type' }}</h3>
           </div>
@@ -198,6 +212,67 @@
             </div>
             <div class="grid grid-cols-2 gap-4">
               <div>
+                <label class="admin-label" for="ct-badge">Badge</label>
+                <input id="ct-badge" v-model="form.badge" type="text" maxlength="50" class="admin-field" placeholder="e.g. Most Popular" />
+              </div>
+              <div>
+                <label class="admin-label" for="ct-finish">Finish (when no photo)</label>
+                <select id="ct-finish" v-model="form.finish" class="admin-field">
+                  <option value="pvc">PVC (light)</option>
+                  <option value="metal">Metal (dark)</option>
+                  <option value="bamboo">Bamboo (wood)</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Homepage photos (existing card types only: the upload needs an id) -->
+            <div v-if="form.id" class="rounded-xl border border-secondary-200 p-3">
+              <p class="admin-label !mb-1">Homepage photos</p>
+              <p class="admin-hint mb-3">
+                Shown in "Premium card materials" on the homepage; the back appears on hover.
+                JPG, PNG or WebP up to 5 MB, card ratio (about 85.6 × 54).
+              </p>
+              <div class="grid grid-cols-2 gap-3">
+                <div v-for="side in ['front', 'back']" :key="side">
+                  <div
+                    class="relative flex aspect-[1.586] items-center justify-center overflow-hidden rounded-lg border border-dashed border-secondary-300 bg-secondary-50"
+                  >
+                    <img
+                      v-if="form[`${side}_image_url`]"
+                      :src="imageUrl(form[`${side}_image_url`])"
+                      :alt="`${form.name} ${side}`"
+                      class="h-full w-full object-cover"
+                    />
+                    <span v-else class="text-caption capitalize text-secondary-400">{{ side }}: no photo</span>
+                  </div>
+                  <div class="mt-2 flex gap-1">
+                    <label class="admin-btn admin-btn--outline admin-btn--sm cursor-pointer" :class="{ 'opacity-50 pointer-events-none': uploadingSide }">
+                      <Icon name="heroicons:arrow-up-tray" class="h-4 w-4" />
+                      {{ uploadingSide === side ? 'Uploading…' : form[`${side}_image_url`] ? 'Replace' : 'Upload' }}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        class="sr-only"
+                        @change="uploadImage(side, $event)"
+                      />
+                    </label>
+                    <button
+                      v-if="form[`${side}_image_url`]"
+                      type="button"
+                      class="admin-btn admin-btn--ghost admin-btn--sm !text-error-600"
+                      :disabled="!!uploadingSide"
+                      @click="removeImage(side)"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <p v-else class="admin-hint">Save the card type first, then edit it to upload homepage photos.</p>
+
+            <div class="grid grid-cols-2 gap-4">
+              <div>
                 <label class="admin-label" for="ct-sort">Display order</label>
                 <input id="ct-sort" v-model.number="form.sort_order" type="number" min="0" class="admin-field" />
               </div>
@@ -209,6 +284,10 @@
                 <label class="flex items-center gap-2 text-body-sm text-secondary-700">
                   <input v-model="form.is_default" type="checkbox" class="rounded" :disabled="!form.is_active" />
                   Default choice
+                </label>
+                <label class="flex items-center gap-2 text-body-sm text-secondary-700">
+                  <input v-model="form.show_on_homepage" type="checkbox" class="rounded" />
+                  Show on homepage
                 </label>
               </div>
             </div>
@@ -311,10 +390,78 @@ const blankForm = () => ({
   description: '',
   price: 0,
   sort_order: (cardTypes.value.at(-1)?.sort_order ?? 0) + 1,
+  badge: '',
+  finish: 'pvc',
   is_active: true,
   is_default: false,
+  show_on_homepage: true,
+  front_image_url: null,
+  back_image_url: null,
 });
 const form = reactive(blankForm());
+
+// Small colour chips standing in for the homepage finish when there's no photo.
+const finishSwatch = {
+  pvc: 'bg-gradient-to-br from-white to-secondary-200',
+  metal: 'bg-gradient-to-br from-secondary-600 to-secondary-900',
+  bamboo: 'bg-gradient-to-br from-amber-200 to-amber-500',
+};
+
+// Uploaded photos are stored as /storage/... on the API host.
+const config = useRuntimeConfig();
+const imageUrl = (url) => {
+  if (!url || /^https?:\/\//.test(url)) return url;
+  let base = (config.public?.apiBase || config.public?.apiBaseUrl || '').trim();
+  if (!base) base = 'http://localhost:8000/api';
+  return `${base.replace(/\/api\/?$/, '')}${url.startsWith('/') ? url : `/${url}`}`;
+};
+
+// ---- homepage photos ----
+const uploadingSide = ref(null);
+
+const applyImages = (updated) => {
+  form.front_image_url = updated?.front_image_url ?? null;
+  form.back_image_url = updated?.back_image_url ?? null;
+  const row = cardTypes.value.find((t) => t.id === updated?.id);
+  if (row) Object.assign(row, updated);
+};
+
+const uploadImage = async (side, event) => {
+  const file = event.target.files?.[0];
+  event.target.value = '';
+  if (!file || !form.id) return;
+  if (file.size > 5 * 1024 * 1024) {
+    $toast.error('Image must be 5 MB or smaller');
+    return;
+  }
+  const body = new FormData();
+  body.append('side', side);
+  body.append('image', file);
+  uploadingSide.value = side;
+  try {
+    const response = await $api.post(`/admin/card-types/${form.id}/image`, body);
+    applyImages(response?.data);
+    $toast.success('Photo uploaded');
+  } catch (error) {
+    $toast.error(errorMessage(error, 'Failed to upload photo'));
+  } finally {
+    uploadingSide.value = null;
+  }
+};
+
+const removeImage = async (side) => {
+  if (!form.id) return;
+  uploadingSide.value = side;
+  try {
+    const response = await $api.delete(`/admin/card-types/${form.id}/image/${side}`);
+    applyImages(response?.data);
+    $toast.success('Photo removed');
+  } catch (error) {
+    $toast.error(errorMessage(error, 'Failed to remove photo'));
+  } finally {
+    uploadingSide.value = null;
+  }
+};
 
 const openCreate = () => {
   Object.assign(form, blankForm());
@@ -329,8 +476,13 @@ const openEdit = (type) => {
     description: type.description || '',
     price: Number(type.price),
     sort_order: type.sort_order,
+    badge: type.badge || '',
+    finish: type.finish || 'pvc',
     is_active: type.is_active,
     is_default: type.is_default,
+    show_on_homepage: type.show_on_homepage,
+    front_image_url: type.front_image_url,
+    back_image_url: type.back_image_url,
   });
   formOpen.value = true;
 };
