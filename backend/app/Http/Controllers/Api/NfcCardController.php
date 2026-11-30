@@ -20,6 +20,8 @@ use Illuminate\Support\Str;
 
 class NfcCardController extends Controller
 {
+    use \App\Http\Controllers\Api\Concerns\ScopesBuilderPlan;
+
     protected $notificationService;
 
     public function __construct(NotificationService $notificationService)
@@ -1043,9 +1045,27 @@ class NfcCardController extends Controller
             'effective_features' => $this->effectiveFeatures($nfcCard, $landingPage),
             'videos' => $this->profileVideos($nfcCard, $landingPage),
             'design' => $this->resolvedDesign($nfcCard, $landingPage),
+            // Builder sections this plan may show (admin: Profile Builder → sections).
+            'sections' => $this->builderSectionsForPlan($nfcCard),
         ]);
     }
 
+
+    /**
+     * Keys of the Profile Builder sections the card's plan is allowed to use,
+     * with the same plan scoping the builder applies (free also sees basic).
+     * The public profile hides a section whose key is missing from this list,
+     * so data saved earlier (or on a higher plan) does not leak through.
+     */
+    private function builderSectionsForPlan(NfcCard $nfcCard): array
+    {
+        $plan = strtolower($nfcCard->subscription_plan ?: ($nfcCard->user->subscription_plan ?? 'free'));
+
+        $query = \App\Models\ProfileBuilderSection::active();
+        $this->applyBuilderPlanScope($query, 'available_plans', $plan);
+
+        return $query->pluck('key')->values()->all();
+    }
     /**
      * Decide whether the NFCGo "Powered by" branding renders on a public profile.
      *
