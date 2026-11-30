@@ -332,21 +332,15 @@
                   >About</a
                 >
               </li>
+              <!-- Full pages (view + download PDF), managed in Configuration → Legal Documents -->
               <li>
-                <button
-                  @click="openLegalModal('privacy')"
-                  class="footer-ink__link"
-                >
-                  Privacy
-                </button>
+                <NuxtLink to="/legal/terms" class="footer-ink__link">Terms of Service</NuxtLink>
               </li>
               <li>
-                <button
-                  @click="openLegalModal('terms')"
-                  class="footer-ink__link"
-                >
-                  Terms
-                </button>
+                <NuxtLink to="/legal/privacy" class="footer-ink__link">Privacy Policy</NuxtLink>
+              </li>
+              <li>
+                <NuxtLink to="/legal/refund" class="footer-ink__link">Refund Policy</NuxtLink>
               </li>
             </ul>
           </div>

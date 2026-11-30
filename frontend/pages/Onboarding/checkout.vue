@@ -481,18 +481,25 @@
                     I agree to the
                     <button
                       type="button"
-                      @click="showTermsModal = true"
-                      class="text-primary-600 hover:text-primary-500 underline"
+                      @click="legalModalSlug = 'terms'"
+                      class="font-semibold text-primary-700 underline decoration-accent-400 underline-offset-2 hover:text-accent-700"
                     >
                       Terms of Service
+                    </button>,
+                    <button
+                      type="button"
+                      @click="legalModalSlug = 'privacy'"
+                      class="font-semibold text-primary-700 underline decoration-accent-400 underline-offset-2 hover:text-accent-700"
+                    >
+                      Privacy Policy
                     </button>
                     and
                     <button
                       type="button"
-                      @click="showPrivacyModal = true"
-                      class="text-primary-600 hover:text-primary-500 underline"
+                      @click="legalModalSlug = 'refund'"
+                      class="font-semibold text-primary-700 underline decoration-accent-400 underline-offset-2 hover:text-accent-700"
                     >
-                      Privacy Policy
+                      Refund Policy
                     </button>
                   </label>
                 </div>
@@ -559,88 +566,38 @@
       </div>
     </div>
 
-    <!-- Terms of Service Modal -->
+    <!-- Terms / Privacy / Refund modal (content from Configuration → Legal Documents) -->
     <div
-      v-if="showTermsModal"
+      v-if="legalModalSlug"
       class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
-      @click.self="showTermsModal = false"
+      @click.self="legalModalSlug = null"
     >
       <div
-        class="bg-white rounded-2xl max-w-4xl w-full max-h-[85vh] overflow-hidden flex flex-col"
+        class="bg-white rounded-2xl max-w-4xl w-full max-h-[85vh] overflow-hidden flex flex-col shadow-2xl"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="legalModalTitles[legalModalSlug]"
       >
-        <div class="p-6 border-b border-secondary-200">
-          <div class="flex items-center justify-between">
-            <h3 class="modal-title text-secondary-900">Terms of Service</h3>
-            <button
-              @click="showTermsModal = false"
-              class="text-secondary-400 hover:text-secondary-600"
-            >
-              <Icon name="heroicons:x-mark" class="h-6 w-6" />
-            </button>
-          </div>
-          <p v-if="termsDocument" class="text-helper mt-2">
-            Version {{ termsDocument.version }} • Effective
-            {{ formatDate(termsDocument.effective_date) }}
-          </p>
-        </div>
-        <div class="flex-1 p-6 overflow-hidden">
-          <PdfViewer
-            url="http://localhost:8000/api/legal/pdf/terms/view"
-            :require-auth="false"
-            :disable-download="true"
-            min-height="calc(85vh - 200px)"
-          />
-        </div>
-        <div class="p-6 border-t border-secondary-200">
+        <div class="flex items-center justify-between gap-4 border-b border-secondary-200 px-6 py-4">
+          <h3 class="modal-title text-secondary-900">{{ legalModalTitles[legalModalSlug] }}</h3>
           <button
-            @click="showTermsModal = false"
-            class="btn btn-primary w-full flex items-center justify-center"
+            type="button"
+            @click="legalModalSlug = null"
+            class="rounded-lg p-1 text-secondary-400 hover:bg-secondary-100 hover:text-secondary-600"
+            aria-label="Close"
           >
-            <Icon name="heroicons:x-mark" class="h-5 w-5 mr-2" />
-            Close
+            <Icon name="heroicons:x-mark" class="h-6 w-6" />
           </button>
         </div>
-      </div>
-    </div>
-
-    <!-- Privacy Policy Modal -->
-    <div
-      v-if="showPrivacyModal"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
-      @click.self="showPrivacyModal = false"
-    >
-      <div
-        class="bg-white rounded-2xl max-w-4xl w-full max-h-[85vh] overflow-hidden flex flex-col"
-      >
-        <div class="p-6 border-b border-secondary-200">
-          <div class="flex items-center justify-between">
-            <h3 class="modal-title text-secondary-900">Privacy Policy</h3>
-            <button
-              @click="showPrivacyModal = false"
-              class="text-secondary-400 hover:text-secondary-600"
-            >
-              <Icon name="heroicons:x-mark" class="h-6 w-6" />
-            </button>
-          </div>
-          <p v-if="privacyDocument" class="text-helper mt-2">
-            Version {{ privacyDocument.version }} • Effective
-            {{ formatDate(privacyDocument.effective_date) }}
-          </p>
+        <div class="flex-1 overflow-y-auto px-6 py-5">
+          <LegalDocumentView :key="legalModalSlug" :slug="legalModalSlug" compact />
         </div>
-        <div class="flex-1 p-6 overflow-hidden">
-          <PdfViewer
-            url="http://localhost:8000/api/legal/pdf/privacy/view"
-            :require-auth="false"
-            :disable-download="true"
-            min-height="calc(85vh - 200px)"
-          />
-        </div>
-        <div class="p-6 border-t border-secondary-200">
+        <div class="border-t border-secondary-200 px-6 py-4">
           <button
-            @click="showPrivacyModal = false"
-            class="btn btn-primary w-full flex items-center justify-center"
+            type="button"
+            @click="legalModalSlug = null"
+            class="btn-primary w-full py-2.5"
           >
-            <Icon name="heroicons:x-mark" class="h-5 w-5 mr-2" />
             Close
           </button>
         </div>
@@ -723,12 +680,9 @@ const formatMoney = (amount) =>
 
 // Reactive data
 const showSuccessModal = ref(false);
-const showTermsModal = ref(false);
-const showPrivacyModal = ref(false);
-const loadingTerms = ref(false);
-const loadingPrivacy = ref(false);
-const termsDocument = ref(null);
-const privacyDocument = ref(null);
+// Which legal document the modal shows: 'terms' | 'privacy' | 'refund' | null.
+const legalModalSlug = ref(null);
+const legalModalTitles = { terms: "Terms of Service", privacy: "Privacy Policy", refund: "Refund Policy" };
 const termsAccepted = ref(false);
 const billingConsent = ref(false);
 const marketingConsent = ref(false);
@@ -1154,63 +1108,6 @@ onMounted(async () => {
     billingAddress.zipCode =
       authStore.user.postcode || authStore.user.zip_code || "";
     billingAddress.country = authStore.user.country || "Malaysia";
-  }
-
-  // Load legal documents (non-blocking)
-  loadLegalDocuments().catch((err) => {
-    console.log('Legal documents failed to load (non-critical):', err.message);
-  });
-});
-
-// Load legal documents
-const loadLegalDocuments = async () => {
-  try {
-    const { $api } = useNuxtApp();
-
-    // Load Terms of Service and Privacy Policy in parallel
-    const [termsResponse, privacyResponse] = await Promise.all([
-      $api.get("/legal/terms"),
-      $api.get("/legal/privacy"),
-    ]);
-
-    if (termsResponse.success && termsResponse.data) {
-      termsDocument.value = termsResponse.data;
-    }
-
-    if (privacyResponse.success && privacyResponse.data) {
-      privacyDocument.value = privacyResponse.data;
-    }
-  } catch (error) {
-    console.error("Error loading legal documents:", error);
-  }
-};
-
-// Format date
-const formatDate = (date) => {
-  if (!date) return "";
-  return new Date(date).toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
-};
-
-// Watch for modal open to load documents if not already loaded
-watch(showTermsModal, (isOpen) => {
-  if (isOpen && !termsDocument.value && !loadingTerms.value) {
-    loadingTerms.value = true;
-    loadLegalDocuments().finally(() => {
-      loadingTerms.value = false;
-    });
-  }
-});
-
-watch(showPrivacyModal, (isOpen) => {
-  if (isOpen && !privacyDocument.value && !loadingPrivacy.value) {
-    loadingPrivacy.value = true;
-    loadLegalDocuments().finally(() => {
-      loadingPrivacy.value = false;
-    });
   }
 });
 
