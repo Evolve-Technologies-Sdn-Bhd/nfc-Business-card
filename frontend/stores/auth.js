@@ -1,4 +1,5 @@
 // stores/auth.js
+import { clearOnboardingDraftLocal } from "~/composables/useOnboardingFlow";
 
 const callApi = async (method, url, data = null) => {
   const nuxtApp = useNuxtApp();
@@ -172,6 +173,21 @@ export const useAuthStore = defineStore("auth", {
         console.error("Auth store: Logout API error:", error);
       } finally {
         this.clearAuth();
+        // The onboarding draft (card info, design, plan) belongs to the account
+        // that just logged out. Leaving it in this tab pre-filled the next
+        // account's forms with the previous user's data. The server keeps its
+        // own copy, so the owner gets it back on their next login.
+        if (process.client) {
+          clearOnboardingDraftLocal();
+          try {
+            useState("onboarding.draft").value = {};
+            useState("onboarding.plan").value = null;
+            useState("onboarding.hydrated").value = false;
+            useState("onboarding.owner").value = null;
+          } catch {
+            // Outside a Nuxt context there is no in-memory draft to reset.
+          }
+        }
       }
     },
 

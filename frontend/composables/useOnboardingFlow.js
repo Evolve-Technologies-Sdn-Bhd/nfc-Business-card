@@ -48,6 +48,21 @@ const LEGACY_KEYS = [
  */
 export const PLAN_AUTORUN_KEY = "onboarding.plan.autoadvance";
 
+/**
+ * Who the sessionStorage draft belongs to: "u:<userId>" or "guest".
+ * The draft used to carry no owner, so logging into another account in the
+ * same tab pre-filled its forms with the previous account's card info.
+ */
+const OWNER_KEY = "onboarding.owner";
+
+/** Remove the tab's copy of the onboarding draft (the server keeps its own). */
+export const clearOnboardingDraftLocal = () => {
+  if (typeof window === "undefined") return;
+  LEGACY_KEYS.forEach((key) => sessionStorage.removeItem(key));
+  sessionStorage.removeItem(PLAN_AUTORUN_KEY);
+  sessionStorage.removeItem(OWNER_KEY);
+};
+
 export const useOnboardingFlow = () => {
   const { $api } = useNuxtApp();
   const authStore = useAuthStore();
@@ -55,6 +70,33 @@ export const useOnboardingFlow = () => {
   const plan = useState("onboarding.plan", () => null);
   const draft = useState("onboarding.draft", () => ({}));
   const hydrated = useState("onboarding.hydrated", () => false);
+  const owner = useState("onboarding.owner", () => null);
+
+  const currentOwner = () =>
+    authStore.user?.id ? `u:${authStore.user.id}` : "guest";
+
+  /**
+   * Drop a draft that belongs to a different account. A guest draft is kept
+   * when the guest signs up or logs in — that is the guest-checkout flow.
+   */
+  const ensureOwner = () => {
+    if (!process.client) return;
+    const me = currentOwner();
+    const stored = owner.value || sessionStorage.getItem(OWNER_KEY);
+
+    if (stored && stored !== "guest" && stored !== me) {
+      clearOnboardingDraftLocal();
+      plan.value = null;
+      draft.value = {};
+      hydrated.value = false;
+      pendingFiles.value = { logo: null, front: null, back: null };
+    }
+
+    // Tag the draft with whoever is here now (a kept guest draft becomes the
+    // new account's).
+    owner.value = me;
+    sessionStorage.setItem(OWNER_KEY, me);
+  };
 
   /**
    * Guest checkout: a visitor with no account may still walk the funnel, but the
@@ -128,6 +170,7 @@ export const useOnboardingFlow = () => {
 
   // ---------------------------------------------------------- hydrate / save
   const hydrate = async () => {
+    ensureOwner();
     if (hydrated.value) return;
 
     const local = readLocal();
@@ -184,10 +227,8 @@ export const useOnboardingFlow = () => {
     plan.value = null;
     draft.value = {};
     hydrated.value = false;
-    if (process.client) {
-      LEGACY_KEYS.forEach((key) => sessionStorage.removeItem(key));
-      sessionStorage.removeItem(PLAN_AUTORUN_KEY);
-    }
+    if (process.client) clearOnboardingDraftLocal();
+    owner.value = null;
     clearPendingFiles();
     if (isGuest.value) return;
     try {
