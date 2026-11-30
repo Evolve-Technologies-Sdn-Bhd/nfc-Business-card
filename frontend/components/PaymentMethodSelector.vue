@@ -298,6 +298,12 @@ const calculateFeesManually = (amount, rail) => {
 // Calculate fees when rail is selected
 watch([selectedRail, () => props.amount], async ([newRail, newAmount]) => {
   if (newRail && newAmount > 0) {
+    // The server rejects amounts under RM 1 (gateway minimum); don't send a
+    // request that is bound to fail. The checkout page explains the minimum.
+    if (newAmount < 1) {
+      feeCalculation.value = calculateFeesManually(newAmount, newRail)
+      return
+    }
     try {
       // Try API calculation first
       feeCalculation.value = await calculateFees(newAmount, props.currency, newRail)

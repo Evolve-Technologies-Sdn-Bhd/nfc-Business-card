@@ -196,7 +196,8 @@
             <!-- Shipping Address (shown once a payment method is chosen) -->
             <div
               v-if="selectedPaymentRail"
-              class="bg-white rounded-2xl shadow-lg p-6"
+              id="checkout-address"
+              class="bg-white rounded-2xl shadow-lg p-6 scroll-mt-24"
             >
               <h3 class="card-title text-secondary-800">Shipping Address</h3>
               <p class="card-subtitle mb-4">
@@ -342,6 +343,20 @@
               <h2 class="section-title text-secondary-900 mb-6">
                 Choose Payment Method
               </h2>
+              <!-- Payment gateways (FPX, cards, e-wallets) reject anything under
+                   RM 1.00, so say so instead of letting the payment fail. -->
+              <div
+                v-if="belowMinimumPayment"
+                role="alert"
+                class="mb-5 flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"
+              >
+                <Icon name="heroicons:exclamation-triangle" class="mt-0.5 h-5 w-5 flex-shrink-0 text-amber-600" aria-hidden="true" />
+                <p>
+                  The order total is {{ formatMoney(orderSummary.total) }}, below the
+                  minimum online payment of {{ formatMoney(MIN_PAYMENT_AMOUNT) }}.
+                  Please contact support. The plan, card or shipping prices may need updating.
+                </p>
+              </div>
               <PaymentMethodSelector
                 :amount="orderSummary.total"
                 currency="MYR"
@@ -423,8 +438,33 @@
               />
             </div>
 
+            <!-- Why "Pay" is still disabled: the address sits above the payment
+                 form and the consents below it, so list what is missing here. -->
+            <div
+              v-if="selectedPaymentRail && payBlockers.length"
+              role="status"
+              class="rounded-2xl border border-amber-300 bg-amber-50 p-5"
+            >
+              <p class="flex items-center gap-2 text-sm font-semibold text-amber-900">
+                <Icon name="heroicons:information-circle" class="h-5 w-5 text-amber-600" aria-hidden="true" />
+                To enable payment, please complete:
+              </p>
+              <ul class="mt-3 space-y-2">
+                <li v-for="b in payBlockers" :key="b.key">
+                  <button
+                    type="button"
+                    class="flex w-full items-start gap-2 text-left text-sm text-amber-900 hover:underline"
+                    @click="goToBlocker(b.target)"
+                  >
+                    <Icon name="heroicons:arrow-right-circle" class="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-600" aria-hidden="true" />
+                    <span>{{ b.label }}</span>
+                  </button>
+                </li>
+              </ul>
+            </div>
+
             <!-- Terms and Conditions -->
-            <div class="bg-white rounded-2xl shadow-lg p-6">
+            <div id="checkout-consents" class="bg-white rounded-2xl shadow-lg p-6 scroll-mt-24">
               <div class="space-y-4">
                 <div class="flex items-start">
                   <input
@@ -860,13 +900,52 @@ const isAddressValid = computed(() => {
 });
 
 // Form validation
+// Lowest amount the payment gateways accept (backend config/payment.php min_amount).
+const MIN_PAYMENT_AMOUNT = 1;
+const belowMinimumPayment = computed(
+  () => orderSummary.value.total > 0 && orderSummary.value.total < MIN_PAYMENT_AMOUNT
+);
 const isFormValid = computed(() => {
-  if (!selectedPaymentRail.value) {
+  if (!selectedPaymentRail.value || belowMinimumPayment.value) {
     return false;
   }
 
   return isAddressValid.value && termsAccepted.value && billingConsent.value;
 });
+
+// What still blocks "Pay" (mirrors isFormValid), shown under the payment form.
+const ADDRESS_FIELD_LABELS = {
+  fullName: 'full name',
+  phone: 'phone',
+  address: 'address',
+  city: 'city',
+  state: 'state',
+  zipCode: 'postcode',
+  country: 'country',
+};
+const payBlockers = computed(() => {
+  const out = [];
+  if (belowMinimumPayment.value) {
+    out.push({ key: 'min', label: `Order total must be at least ${formatMoney(MIN_PAYMENT_AMOUNT)}`, target: null });
+  }
+  const missing = Object.keys(ADDRESS_FIELD_LABELS).filter((k) => !String(billingAddress[k] || '').trim());
+  if (isGuest.value && !String(billingAddress.email || '').trim()) missing.unshift('email');
+  if (missing.length) {
+    const names = missing.map((k) => (k === 'email' ? 'email' : ADDRESS_FIELD_LABELS[k]));
+    out.push({ key: 'address', label: `Shipping address: fill in ${names.join(', ')}`, target: 'checkout-address' });
+  }
+  if (!termsAccepted.value) {
+    out.push({ key: 'terms', label: 'Agree to the Terms of Service and Privacy Policy', target: 'checkout-consents' });
+  }
+  if (!billingConsent.value) {
+    out.push({ key: 'billing', label: 'Authorize NFCGo to charge your payment method', target: 'checkout-consents' });
+  }
+  return out;
+});
+const goToBlocker = (id) => {
+  if (!id || !process.client) return;
+  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+};
 
 /**
  * Guest checkout: create (or claim) the placeholder account and store its token
