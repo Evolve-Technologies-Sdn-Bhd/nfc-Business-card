@@ -185,6 +185,12 @@ class SocialAuthController extends Controller
             ], 403);
         }
 
+        // Maintenance mode: only admins may sign in.
+        $maintenance = app(\App\Services\MaintenanceService::class);
+        if ($maintenance->isActive() && !$maintenance->canBypass($user)) {
+            return $maintenance->blockedResponse();
+        }
+
         return response()->json([
             'success' => true,
             'token' => $user->createToken('oauth-token')->plainTextToken,

@@ -414,6 +414,20 @@ export default defineNuxtPlugin((nuxtApp) => {
         }
       }
 
+      // Handle 503 Maintenance mode — the backend lets only Super Admins through.
+      // Anyone else (including a blocked login attempt) is shown the maintenance page.
+      if (error.response?.status === 503 && error.response?.data?.code === 'MAINTENANCE_MODE') {
+        useMaintenance().setStatus(error.response.data.maintenance);
+        const route = useRoute();
+        if (route.path !== '/maintenance') {
+          try {
+            await navigateTo('/maintenance', { replace: true });
+          } catch (_) { /* navigation unavailable */ }
+        }
+        error.__maintenance = true;
+        return Promise.reject(error);
+      }
+
       // Handle 401 Unauthorized
       if (error.response?.status === 401 && !originalRequest._retry) {
         originalRequest._retry = true;

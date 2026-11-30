@@ -299,6 +299,12 @@ class AuthController extends Controller
             ], 403);
         }
 
+        // Maintenance mode: only admins may sign in.
+        $maintenance = app(\App\Services\MaintenanceService::class);
+        if ($maintenance->isActive() && !$maintenance->canBypass($user)) {
+            return $maintenance->blockedResponse();
+        }
+
         $user->update(['last_login_at' => now()]);
 
         $token = $user->createToken('auth_token')->plainTextToken;

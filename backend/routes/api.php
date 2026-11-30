@@ -635,6 +635,9 @@ Route::middleware(['auth:sanctum', 'admin', \App\Http\Middleware\LogActivity::cl
         Route::get('/email', [\App\Http\Controllers\Api\Admin\AdminSystemSettingsController::class, 'getEmailSettings']);
         Route::post('/email', [\App\Http\Controllers\Api\Admin\AdminSystemSettingsController::class, 'saveEmailSettings']);
         Route::post('/email/test', [\App\Http\Controllers\Api\Admin\AdminSystemSettingsController::class, 'sendTestEmail']);
+        // Maintenance mode (manual switch + scheduled window)
+        Route::get('/maintenance', [\App\Http\Controllers\Api\Admin\AdminSystemSettingsController::class, 'getMaintenanceSettings']);
+        Route::post('/maintenance', [\App\Http\Controllers\Api\Admin\AdminSystemSettingsController::class, 'saveMaintenanceSettings']);
         // Brand assets (Logo / Favicon)
         Route::prefix('brand')->group(function () {
             Route::post('/upload-logo', [\App\Http\Controllers\Api\Admin\AdminSystemSettingsController::class, 'uploadLogo']);
@@ -644,6 +647,9 @@ Route::middleware(['auth:sanctum', 'admin', \App\Http\Middleware\LogActivity::cl
         });
     });
 });
+
+// Public maintenance status (maintenance page, login page, upcoming-window banner)
+Route::get('/maintenance/status', [\App\Http\Controllers\Api\Admin\AdminSystemSettingsController::class, 'publicMaintenanceStatus']);
 
 // Public brand info (app name, logo, favicon) for login/home pages
 Route::get('/system-settings/brand/public', [\App\Http\Controllers\Api\Admin\AdminSystemSettingsController::class, 'publicBrandInfo']);

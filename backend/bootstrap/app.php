@@ -21,6 +21,9 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->api(prepend: [
             \App\Http\Middleware\RememberMe::class,
+            // Blocks non-admins while maintenance mode is on (manual or scheduled).
+            // Runs before route-model binding so blocked requests never hit the DB.
+            \App\Http\Middleware\CheckMaintenanceMode::class,
         ]);
 
         $middleware->api(append: [

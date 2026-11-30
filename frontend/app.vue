@@ -45,6 +45,10 @@
     <NuxtLayout>
       <NuxtPage />
     </NuxtLayout>
+
+    <ClientOnly>
+      <MaintenanceNotice />
+    </ClientOnly>
   </div>
 </template>
 

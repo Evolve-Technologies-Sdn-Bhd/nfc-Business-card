@@ -664,7 +664,10 @@ const handleLogin = async () => {
     console.error("Error message:", error.message);
     console.error("Error stack:", error.stack);
 
-    if (error.response?.status === 422) {
+    if (error.response?.status === 503 && error.response?.data?.code === "MAINTENANCE_MODE") {
+      // The API plugin has already sent the user to the maintenance page.
+      $toast?.info?.("Only Super Admins can sign in during maintenance.");
+    } else if (error.response?.status === 422) {
       errors.value = error.validationErrors || {};
     } else if (error.response?.status === 401) {
       if ($toast && typeof $toast.error === "function") {
