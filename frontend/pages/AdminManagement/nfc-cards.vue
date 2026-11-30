@@ -10,6 +10,14 @@
       <template #actions>
         <button
           type="button"
+          class="admin-btn admin-btn--outline"
+          @click="openExport"
+        >
+          <Icon name="heroicons:arrow-down-tray" class="h-4 w-4" />
+          Export{{ exportSelected.length ? ` (${exportSelected.length})` : "" }}
+        </button>
+        <button
+          type="button"
           class="admin-btn admin-btn--primary"
           @click="showRegisterModal = true"
         >
@@ -166,7 +174,19 @@
     <AdminSectionCard flush>
       <template #title>Card orders</template>
       <template #header-actions>
-        <span class="text-caption text-secondary-500">
+        <template v-if="exportSelected.length">
+          <span class="text-caption font-semibold text-secondary-700">
+            {{ exportSelected.length }} selected
+          </span>
+          <button type="button" class="admin-btn admin-btn--ghost admin-btn--sm" @click="clearExportSelection">
+            Clear
+          </button>
+          <button type="button" class="admin-btn admin-btn--primary admin-btn--sm" @click="openExport">
+            <Icon name="heroicons:arrow-down-tray" class="h-4 w-4" />
+            Export selected
+          </button>
+        </template>
+        <span v-else class="text-caption text-secondary-500">
           {{ pagination.total }} record{{ pagination.total === 1 ? "" : "s" }}
         </span>
       </template>
@@ -203,6 +223,16 @@
         <table class="admin-table">
           <thead>
             <tr>
+              <th class="w-10 !pr-0">
+                <input
+                  type="checkbox"
+                  class="h-4 w-4 rounded border-secondary-300 text-accent-600 focus:ring-accent-500"
+                  :checked="pageAllSelected"
+                  :indeterminate.prop="pageSomeSelected && !pageAllSelected"
+                  aria-label="Select all cards on this page"
+                  @change="togglePageSelection($event.target.checked)"
+                />
+              </th>
               <th>Card</th>
               <th>Member</th>
               <th>Status</th>
@@ -211,7 +241,16 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-for="card in nfcCards" :key="card.id">
+            <tr v-for="card in nfcCards" :key="card.id" :class="{ 'bg-accent-50/60': isExportSelected(card) }">
+              <td class="w-10 !pr-0">
+                <input
+                  type="checkbox"
+                  class="h-4 w-4 rounded border-secondary-300 text-accent-600 focus:ring-accent-500"
+                  :checked="isExportSelected(card)"
+                  :aria-label="`Select ${card.card_owner || card.nfc_card_id}`"
+                  @change="toggleExportSelection(card)"
+                />
+              </td>
               <td>
                 <div class="flex items-center gap-3">
                   <span
@@ -1511,6 +1550,95 @@
       </Transition>
     </Teleport>
 
+    <!-- Export dialog -->
+    <Teleport to="body">
+      <Transition name="admin-fade">
+        <div v-if="showExportModal" class="admin-dialog-backdrop" @click.self="closeExport">
+          <div
+            class="admin-dialog flex flex-col"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Export card orders"
+            style="width: min(40rem, 100%); margin-top: 6vh; max-height: 90vh"
+          >
+            <div class="admin-dialog-head">
+              <div class="flex items-center gap-3">
+                <span class="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-accent-100 text-accent-700">
+                  <Icon name="heroicons:arrow-down-tray" class="h-5 w-5" />
+                </span>
+                <div>
+                  <p class="admin-panel-title">Export card orders</p>
+                  <p class="admin-panel-subtitle">Profile URLs for encoding, designs and details for printing.</p>
+                </div>
+              </div>
+              <button type="button" class="admin-icon-btn" aria-label="Close" @click="closeExport">
+                <Icon name="heroicons:x-mark" class="h-5 w-5" />
+              </button>
+            </div>
+
+            <div class="admin-panel-body flex-1 space-y-5 overflow-y-auto">
+              <div>
+                <p class="admin-form-section-title">Cards</p>
+                <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <label
+                    class="flex cursor-pointer items-start gap-3 rounded-lg border p-3"
+                    :class="exportScope === 'selected' ? 'border-accent-400 bg-accent-50' : 'border-secondary-200'"
+                  >
+                    <input v-model="exportScope" type="radio" value="selected" class="mt-1" :disabled="!exportSelected.length" />
+                    <span>
+                      <span class="block text-body font-semibold text-secondary-900">Selected cards</span>
+                      <span class="block text-helper">{{ exportSelected.length }} ticked in the list</span>
+                    </span>
+                  </label>
+                  <label
+                    class="flex cursor-pointer items-start gap-3 rounded-lg border p-3"
+                    :class="exportScope === 'filtered' ? 'border-accent-400 bg-accent-50' : 'border-secondary-200'"
+                  >
+                    <input v-model="exportScope" type="radio" value="filtered" class="mt-1" />
+                    <span>
+                      <span class="block text-body font-semibold text-secondary-900">All matching the filters</span>
+                      <span class="block text-helper">{{ pagination.total }} card{{ pagination.total === 1 ? "" : "s" }}{{ activeFilterHint }}</span>
+                    </span>
+                  </label>
+                </div>
+              </div>
+
+              <div>
+                <p class="admin-form-section-title">Format</p>
+                <div class="mt-3 space-y-2">
+                  <label
+                    v-for="f in EXPORT_FORMATS"
+                    :key="f.value"
+                    class="flex cursor-pointer items-start gap-3 rounded-lg border p-3"
+                    :class="exportFormat === f.value ? 'border-accent-400 bg-accent-50' : 'border-secondary-200'"
+                  >
+                    <input v-model="exportFormat" type="radio" :value="f.value" class="mt-1" />
+                    <Icon :name="f.icon" class="mt-0.5 h-5 w-5 shrink-0 text-accent-700" />
+                    <span>
+                      <span class="block text-body font-semibold text-secondary-900">{{ f.label }}</span>
+                      <span class="block text-helper">{{ f.hint }}</span>
+                    </span>
+                  </label>
+                </div>
+              </div>
+
+              <div v-if="exportProgress" class="rounded-lg border border-secondary-200 bg-secondary-50 px-3 py-2 text-helper">
+                {{ exportProgress }}
+              </div>
+            </div>
+
+            <div class="admin-dialog-foot">
+              <button type="button" class="admin-btn admin-btn--ghost" :disabled="exportingCards" @click="closeExport">Cancel</button>
+              <button type="button" class="admin-btn admin-btn--primary" :disabled="exportingCards" @click="runExport">
+                <Icon :name="exportingCards ? 'heroicons:arrow-path' : 'heroicons:arrow-down-tray'" class="h-4 w-4" :class="{ 'animate-spin': exportingCards }" />
+                {{ exportingCards ? "Exporting…" : "Export" }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
     <!-- Shared confirmation dialog -->
     <AdminConfirmDialog
       v-model="confirmOpen"
@@ -1543,6 +1671,134 @@ definePageMeta({
 const adminStore = useAdminStore();
 const { nfcCards, loading, pagination } = storeToRefs(adminStore);
 const { $api, $toast, $config } = useNuxtApp();
+
+// ── Bulk export (Excel / PDF) ───────────────────────────────
+// Ticked cards are kept by id across pages, so a batch can be built up.
+const exportPicked = ref({});
+const exportSelected = computed(() => Object.values(exportPicked.value));
+const isExportSelected = (card) => !!exportPicked.value[card.id];
+const toggleExportSelection = (card) => {
+  const next = { ...exportPicked.value };
+  if (next[card.id]) delete next[card.id];
+  else next[card.id] = card;
+  exportPicked.value = next;
+};
+const pageAllSelected = computed(() => nfcCards.value.length > 0 && nfcCards.value.every(isExportSelected));
+const pageSomeSelected = computed(() => nfcCards.value.some(isExportSelected));
+const togglePageSelection = (on) => {
+  const next = { ...exportPicked.value };
+  nfcCards.value.forEach((c) => (on ? (next[c.id] = c) : delete next[c.id]));
+  exportPicked.value = next;
+};
+const clearExportSelection = () => (exportPicked.value = {});
+
+const EXPORT_FORMATS = [
+  {
+    value: "excel",
+    label: "Excel (.xlsx)",
+    icon: "heroicons:table-cells",
+    hint: "One row per card: profile URL to encode, name, title, contact details, template, artwork links and shipping. Includes an \"NFC encoding\" sheet for batch writing.",
+  },
+  {
+    value: "pdf-print",
+    label: "PDF — print files",
+    icon: "heroicons:printer",
+    hint: "A job sheet (what to print and encode), then every card's front and back at actual card size, ~600 dpi.",
+  },
+  {
+    value: "pdf-proof",
+    label: "PDF — proof sheet (A4)",
+    icon: "heroicons:document-text",
+    hint: "Front and back side by side with the card's details and URL, several cards per page, for checking before printing.",
+  },
+];
+const showExportModal = ref(false);
+const exportScope = ref("filtered");
+const exportFormat = ref("excel");
+const exportingCards = ref(false);
+const exportProgress = ref("");
+const activeFilterHint = computed(() => {
+  const f = adminStore.filters || {};
+  const parts = [f.status && `status: ${getCardStatusLabel(f.status)}`, f.subscription_plan && `plan: ${f.subscription_plan}`, f.search && `"${f.search}"`].filter(Boolean);
+  return parts.length ? ` · ${parts.join(", ")}` : "";
+});
+
+const openExport = () => {
+  exportScope.value = exportSelected.value.length ? "selected" : "filtered";
+  exportProgress.value = "";
+  showExportModal.value = true;
+};
+const closeExport = () => {
+  if (!exportingCards.value) showExportModal.value = false;
+};
+
+async function fetchAllMatchingCards() {
+  const all = [];
+  let page = 1;
+  let last = 1;
+  do {
+    exportProgress.value = `Loading cards… page ${page} of ${last}`;
+    const res = await $api.get("/admin/nfc-cards", { params: { ...adminStore.filters, page, per_page: 100 } });
+    if (!res?.success) throw new Error("Failed to load cards");
+    all.push(...(res.data.data || []));
+    last = res.data.last_page || 1;
+    page++;
+  } while (page <= last);
+  return all;
+}
+
+// Canvas-safe images: Cloudinary sends CORS headers; files in this app's own
+// storage do not, so those go through the CORS-enabled media endpoint.
+const imageCache = new Map();
+function loadExportImage(url) {
+  if (imageCache.has(url)) return imageCache.get(url);
+  const load = (src) =>
+    new Promise((resolve, reject) => {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = src;
+    });
+  const job = load(url).catch(async () => {
+    const blob = await $api.get("/admin/card-designs/background-media", { params: { url }, responseType: "blob" });
+    return load(URL.createObjectURL(blob));
+  });
+  imageCache.set(url, job);
+  return job;
+}
+
+async function runExport() {
+  exportingCards.value = true;
+  try {
+    const { cardRow, exportExcel, exportPdf } = await import("~/utils/cardOrderExport");
+    const cards = exportScope.value === "selected" ? exportSelected.value : await fetchAllMatchingCards();
+    if (!cards.length) {
+      $toast.error("No cards to export");
+      return;
+    }
+    const rows = cards.map((c) => cardRow(c, (card) => getCardPublicProfileUrl(card, true)));
+    if (exportFormat.value === "excel") {
+      exportProgress.value = "Building spreadsheet…";
+      await exportExcel(rows);
+    } else {
+      await exportPdf(rows, {
+        mode: exportFormat.value === "pdf-proof" ? "proof" : "print",
+        loadImg: loadExportImage,
+        onProgress: (n, total) => (exportProgress.value = `Rendering card ${n} of ${total}…`),
+      });
+    }
+    const missing = rows.filter((r) => !r.design).length;
+    $toast.success(`Exported ${rows.length} card${rows.length === 1 ? "" : "s"}${missing ? ` · ${missing} without a recorded design` : ""}`);
+    showExportModal.value = false;
+  } catch (err) {
+    console.error(err);
+    $toast.error("Export failed");
+  } finally {
+    exportingCards.value = false;
+    exportProgress.value = "";
+  }
+}
 
 // Modal states
 const showRegisterModal = ref(false);
