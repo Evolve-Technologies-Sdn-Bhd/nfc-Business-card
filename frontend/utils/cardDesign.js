@@ -294,6 +294,66 @@ function layoutLines(ctx, paras, el, px, ls, maxW) {
   return lines;
 }
 
+// Draw an image into a box the way CSS object-fit does (contain/cover/fill).
+export function drawImageFit(ctx, img, dx, dy, dw, dh, fit = 'contain') {
+  if (fit === 'fill') return ctx.drawImage(img, dx, dy, dw, dh);
+  const ir = img.width / img.height;
+  const r = dw / dh;
+  if (fit === 'cover') {
+    let sx = 0, sy = 0, sw = img.width, sh = img.height;
+    if (ir > r) (sw = sh * r), (sx = (img.width - sw) / 2);
+    else (sh = sw / r), (sy = (img.height - sh) / 2);
+    return ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
+  }
+  let w = dw;
+  let h = dw / ir;
+  if (h > dh) (h = dh), (w = dh * ir);
+  ctx.drawImage(img, dx + (dw - w) / 2, dy + (dh - h) / 2, w, h);
+}
+
+// Render one printed card face: template artwork plus its live-data layout
+// filled with the customer's details — the same result CardTemplateFace.vue
+// shows on screen. `loadImg(url)` must resolve a canvas-safe image (or reject).
+export async function renderCardFace({ background, layout, data = {}, size, pxPerMm, loadImg }) {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(size.w * pxPerMm);
+  canvas.height = Math.round(size.h * pxPerMm);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (background) {
+    try {
+      drawImageFit(ctx, await loadImg(background), 0, 0, canvas.width, canvas.height, 'cover');
+    } catch (err) {
+      console.warn('Card artwork could not be drawn', err);
+    }
+  }
+  const list = Array.isArray(layout) ? layout : [];
+  await loadFontsFor(list);
+  for (const el of list) {
+    if (el.type === 'image') {
+      if (el.field !== 'logo' || !data.logo) continue;
+      try {
+        const img = await loadImg(data.logo);
+        const w = el.w * pxPerMm;
+        const h = el.h * pxPerMm;
+        ctx.save();
+        ctx.translate(el.x * pxPerMm + w / 2, el.y * pxPerMm + h / 2);
+        if (el.rotation) ctx.rotate((el.rotation * Math.PI) / 180);
+        ctx.globalAlpha = el.opacity ?? 1;
+        drawImageFit(ctx, img, -w / 2, -h / 2, w, h, el.fit || 'contain');
+        ctx.restore();
+      } catch (err) {
+        console.warn('Logo could not be drawn', err);
+      }
+      continue;
+    }
+    const value = el.field ? data[el.field] : '';
+    if (value) drawTextOnCanvas(ctx, el, { pxPerMm, textOverride: String(value) });
+  }
+  return canvas;
+}
+
 // Height in mm the element's text needs at its current width and size.
 export function textContentHeightMm(el) {
   if (typeof document === 'undefined') return el.h;
