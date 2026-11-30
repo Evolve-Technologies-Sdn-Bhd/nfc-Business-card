@@ -1027,21 +1027,35 @@
                   aria-hidden="true"
                   :style="{ width: '4px', height: '4px', borderRadius: '50%', background: heroColors.muted, opacity: 0.55 }"
                 />
+                <!-- Two-column hero: icon + text side by side, top-aligned so a long,
+                     wrapping address keeps its icon beside the first line.
+                     Centred hero (phones): icon flows inline with the first word,
+                     so it never sits detached at the far left of a centred block. -->
                 <span
                   :style="{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
+                    display: responsive.heroTwoCol ? 'inline-flex' : 'inline-block',
+                    alignItems: 'flex-start',
+                    gap: '8px',
                     color: heroColors.muted,
                     fontSize: responsive.smallSize,
                     fontWeight: 500,
                     letterSpacing: '0.2px',
+                    lineHeight: 1.5,
                     maxWidth: '100%',
+                    minWidth: 0,
                     overflowWrap: 'break-word',
+                    textAlign: responsive.heroTwoCol ? 'left' : 'center',
                   }"
                 >
-                  <Icon :name="item.icon" :style="{ width: '14px', height: '14px', color: heroColors.accent }" aria-hidden="true" />
-                  {{ item.label }}
+                  <!-- flexShrink 0: without it a wrapping label squeezes the icon -->
+                  <Icon
+                    :name="item.icon"
+                    :style="responsive.heroTwoCol
+                      ? { width: '16px', height: '16px', minWidth: '16px', flexShrink: 0, marginTop: '0.18em', color: heroColors.accent }
+                      : { width: '16px', height: '16px', display: 'inline-block', verticalAlign: '-0.22em', marginRight: '6px', color: heroColors.accent }"
+                    aria-hidden="true"
+                  />
+                  <span :style="{ minWidth: 0 }">{{ item.label }}</span>
                 </span>
               </template>
             </div>
