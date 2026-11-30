@@ -84,7 +84,11 @@ export const useOnboardingFlow = () => {
     const me = currentOwner();
     const stored = owner.value || sessionStorage.getItem(OWNER_KEY);
 
-    if (stored && stored !== "guest" && stored !== me) {
+    // An untagged draft pre-dates owner tagging, so its owner is unknown:
+    // a logged-in account must not adopt it.
+    const untaggedForUser = !stored && me !== "guest";
+
+    if (untaggedForUser || (stored && stored !== "guest" && stored !== me)) {
       clearOnboardingDraftLocal();
       plan.value = null;
       draft.value = {};

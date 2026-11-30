@@ -308,11 +308,54 @@ class OnboardingController extends Controller
     public function getDraft(Request $request)
     {
         $user = $request->user();
+        $draft = $user->settings['onboarding_draft'] ?? null;
+
+        // Before drafts were tied to their owner in the browser, logging into a
+        // second account in the same tab copied the first account's card info
+        // into this account's draft. Drop such a draft (and persist the clean
+        // version) so it stops coming back.
+        if (is_array($draft) && $this->draftHasForeignUploads($draft, $user->id)) {
+            $settings = $user->settings ?? [];
+            unset($settings['onboarding_draft']);
+            $user->update(['settings' => $settings]);
+
+            Log::info('Dropped onboarding draft holding another account\'s uploads', [
+                'user_id' => $user->id,
+            ]);
+
+            $draft = null;
+        }
 
         return response()->json([
             'success' => true,
-            'draft' => $user->settings['onboarding_draft'] ?? null,
+            'draft' => $draft,
         ]);
+    }
+
+    /**
+     * Uploaded files are named after their owner (FileUploadService:
+     * company_{userId}_…, card_{side}_{userId}_…). A draft that points at
+     * another user's upload came from another account.
+     */
+    private function draftHasForeignUploads(array $draft, int $userId): bool
+    {
+        $urls = [
+            $draft['cardInfo']['companyLogo'] ?? null,
+            $draft['cardDesign']['front'] ?? null,
+            $draft['cardDesign']['back'] ?? null,
+        ];
+
+        foreach ($urls as $url) {
+            if (!is_string($url)) {
+                continue;
+            }
+            if (preg_match('~/(?:company_|card_(?:front|back)_)(\d+)_\d+\.~', $url, $m)
+                && (int) $m[1] !== $userId) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -349,6 +392,15 @@ class OnboardingController extends Controller
             if ($request->has($key)) {
                 $draft[$key] = $request->input($key);
             }
+        }
+
+        // Never store another account's uploads in this account's draft.
+        if ($this->draftHasForeignUploads($draft, $user->id)) {
+            return response()->json([
+                'success' => false,
+                'code' => 'FOREIGN_DRAFT',
+                'message' => 'This draft belongs to another account and was not saved.',
+            ], 422);
         }
 
         $settings['onboarding_draft'] = $draft;
