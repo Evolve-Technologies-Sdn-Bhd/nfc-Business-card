@@ -221,10 +221,12 @@ const wordCount = computed(() => (form.content.trim() ? form.content.trim().spli
 const previewHtml = computed(() => {
   const src = form.content.trim()
   if (!src) return ''
-  const html = marked.parse(src)
+  // Same rule as the server: HTML (even a whole pasted page) is shown as
+  // HTML; anything else is Markdown.
+  const html = src.startsWith('<') ? src : marked.parse(src)
   if (typeof window === 'undefined') return html
   const doc = new DOMParser().parseFromString(html, 'text/html')
-  doc.querySelectorAll('script,style,iframe,object,embed').forEach((n) => n.remove())
+  doc.querySelectorAll('script,style,iframe,object,embed,title,meta,link').forEach((n) => n.remove())
   doc.querySelectorAll('*').forEach((el) => {
     ;[...el.attributes].forEach((a) => {
       if (/^on/i.test(a.name) || (a.name === 'href' && /^\s*javascript:/i.test(a.value))) el.removeAttribute(a.name)
