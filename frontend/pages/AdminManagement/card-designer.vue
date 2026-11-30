@@ -488,8 +488,8 @@
                 </template>
                 <template v-else-if="el.type === 'image'">
                   <img
-                    v-if="el.src"
-                    :src="el.src"
+                    v-if="el.src || el.field === 'logo'"
+                    :src="el.src || SAMPLE_LOGO_URL"
                     class="pointer-events-none h-full w-full select-none"
                     draggable="false"
                     :style="{ objectFit: el.fit === 'fill' ? 'fill' : el.fit, opacity: el.opacity ?? 1, borderRadius: (el.radius || 0) * zoom + 'px' }"
@@ -1051,7 +1051,7 @@
 
 <script setup>
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, toRaw, nextTick } from 'vue';
-import { SAMPLE_CARD_DATA } from '~/utils/cardSampleData';
+import { SAMPLE_CARD_DATA, SAMPLE_LOGO_URL } from '~/utils/cardSampleData';
 import {
   PT_TO_MM,
   CARD_FONTS,
@@ -2813,8 +2813,9 @@ async function drawShape(ctx, el, pxPerMm, offsetMm) {
         ctx.strokeStyle = el.borderColor || '#000000';
         ctx.stroke();
       }
-    } else if (el.type === 'image' && el.src) {
-      const img = await loadImage(await urlToDataURL(el.src));
+    } else if (el.type === 'image' && (el.src || el.field === 'logo')) {
+      // A customer-logo slot prints the system logo in the PDF proof.
+      const img = await loadImage(await urlToDataURL(el.src || SAMPLE_LOGO_URL));
       if (el.radius) {
         roundRectPath(ctx, -w / 2, -h / 2, w, h, el.radius * pxPerMm);
         ctx.clip();
