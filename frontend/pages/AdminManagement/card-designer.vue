@@ -439,7 +439,7 @@
         <div
           ref="stageEl"
           class="cd-stage"
-          :class="{ 'is-dropping': stageDropping }"
+          :class="{ 'is-dropping': stageDropping, 'is-fit': pageFitsStage }"
           @pointerdown="onStagePointerDown"
           @wheel="onStageWheel"
           @dragover.prevent="stageDropping = true"
@@ -1405,6 +1405,15 @@ const alignTarget = ref('card');
 const guides = ref([]);
 const marquee = ref(null);
 const pointerMm = ref(null);
+// Stage content box (inside its padding), kept by the stage ResizeObserver.
+const stageSize = ref({ w: 0, h: 0 });
+// The whole page is visible without scrolling. Then the stage must not
+// scroll: the selection overlay (handles, rotate button, field tags, the
+// live x/y label) sits outside the page while dragging near an edge and used
+// to make scrollbars pop up — and shift the page — mid-drag.
+const pageFitsStage = computed(
+  () => !stageSize.value.w || (pageW.value * zoom.value <= stageSize.value.w + 1 && pageH.value * zoom.value <= stageSize.value.h + 1)
+);
 const liveLabel = ref('');
 const menu = ref(null);
 const stageDropping = ref(false);
@@ -3305,6 +3314,7 @@ onMounted(() => {
     // sub-pixel jitter used to re-zoom the canvas under the pointer.
     stageObserver = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
+      stageSize.value = { w: width, h: height };
       if (Math.abs(width - lastStageSize.w) < 24 && Math.abs(height - lastStageSize.h) < 24) return;
       lastStageSize = { w: width, h: height };
       if (autoFit.value) fitZoom();
@@ -3616,7 +3626,12 @@ onBeforeUnmount(() => {
   background-image: radial-gradient(rgba(23, 29, 43, 0.12) 1px, transparent 1px);
   background-size: 16px 16px;
   touch-action: none;
+  /* Reserve the scrollbar space when zoomed in, so a scrollbar appearing never
+     re-centres (moves) the page. */
+  scrollbar-gutter: stable both-edges;
 }
+/* Whole page visible: no scrolling at all; overlays may overflow the padding. */
+.cd-stage.is-fit { overflow: hidden; scrollbar-gutter: auto; }
 .cd-stage.is-dropping { box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--cd-sel) 45%, transparent); }
 .cd-page {
   position: relative;
