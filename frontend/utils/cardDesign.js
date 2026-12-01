@@ -1,4 +1,23 @@
-import { SAMPLE_LOGO_URL } from './cardSampleData';
+import { SAMPLE_LOGO_URL, SAMPLE_PROFILE_URL } from './cardSampleData';
+
+// ── QR codes ────────────────────────────────────────────────
+// A QR element is either fixed (its own `value`, baked into the template
+// artwork) or bound to PROFILE_QR_FIELD, in which case every printed card
+// gets a QR for that customer's own public profile.
+export const QR_ENDPOINT = 'https://api.qrserver.com/v1/create-qr-code/';
+export const PROFILE_QR_FIELD = 'profile_url';
+
+export function qrImageUrl(value, { fg = '#000000', bg = '#ffffff', size = 400 } = {}) {
+  const color = String(fg || '#000000').replace('#', '');
+  const bgcolor = String(bg || '#ffffff').replace('#', '');
+  return `${QR_ENDPOINT}?size=${size}x${size}&margin=0&color=${color}&bgcolor=${bgcolor}&data=${encodeURIComponent(value || '')}`;
+}
+
+/** What a QR element encodes for a given card's data. */
+export function qrValueFor(el, data = {}) {
+  if (el?.field === PROFILE_QR_FIELD) return data?.profile_url || SAMPLE_PROFILE_URL;
+  return el?.value || '';
+}
 // utils/cardDesign.js
 // Shared maths for card text: fonts, rich text, and drawing a text element the
 // same way in the DOM (designer, template previews) and on a canvas (template
@@ -332,6 +351,24 @@ export async function renderCardFace({ background, layout, data = {}, size, pxPe
   const list = Array.isArray(layout) ? layout : [];
   await loadFontsFor(list);
   for (const el of list) {
+    if (el.type === 'qr') {
+      // Only profile-bound QR codes live in the layout; fixed ones are artwork.
+      if (el.field !== PROFILE_QR_FIELD) continue;
+      try {
+        const img = await loadImg(qrImageUrl(qrValueFor(el, data), { fg: el.qrColor, bg: el.qrBg, size: 600 }));
+        const w = el.w * pxPerMm;
+        const h = el.h * pxPerMm;
+        ctx.save();
+        ctx.translate(el.x * pxPerMm + w / 2, el.y * pxPerMm + h / 2);
+        if (el.rotation) ctx.rotate((el.rotation * Math.PI) / 180);
+        ctx.imageSmoothingEnabled = false; // keep QR modules crisp
+        ctx.drawImage(img, -w / 2, -h / 2, w, h);
+        ctx.restore();
+      } catch (err) {
+        console.warn('Profile QR could not be drawn', err);
+      }
+      continue;
+    }
     if (el.type === 'image') {
       if (el.field !== 'logo') continue;
       try {

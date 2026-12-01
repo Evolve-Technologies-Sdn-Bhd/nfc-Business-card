@@ -20,10 +20,15 @@
       :placeholder="field.placeholder"
       :required="field.is_required"
       :minlength="field.validation_rules?.min"
-      :maxlength="field.validation_rules?.max"
+      :maxlength="field.field_type === 'tel' ? 25 : field.validation_rules?.max"
+      :inputmode="field.field_type === 'tel' ? 'tel' : undefined"
+      :aria-invalid="telError ? 'true' : undefined"
       class="w-full px-3 py-2 text-input border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+      :class="{ 'border-error-500 focus:ring-error-500': telError }"
       @input="$emit('update:modelValue', modelValue)"
+      @blur="telTouched = true"
     />
+    <p v-if="telError" class="text-caption text-error-600">{{ telError }}</p>
 
     <!-- Textarea -->
     <div v-else-if="field.field_type === 'textarea'" class="space-y-1">
@@ -42,11 +47,9 @@
         class="text-caption text-right"
         :class="isNearCharLimit(field) ? 'text-amber-600 font-medium' : 'text-gray-500'"
       >
-        <span v-if="isAtCharLimit(field) && getTextareaMaxLength(field) === 300" class="text-red-500 font-bold mr-1">About Me cannot exceed 300 characters</span>
-        <span v-else>
-            {{ (modelValue[field.field_key] || '').length }} / {{ getTextareaMaxLength(field) }} characters
-            <span v-if="isAtCharLimit(field)" class="text-red-500 ml-1">• Limit reached</span>
-        </span>
+        {{ formatCount((modelValue[field.field_key] || '').length) }} / {{ formatCount(getTextareaMaxLength(field)) }} characters
+        <span v-if="isAtCharLimit(field)" class="text-red-500 ml-1">• Limit reached</span>
+        <span v-else-if="isNearCharLimit(field)" class="ml-1">• Almost at the limit</span>
       </p>
     </div>
 
@@ -65,27 +68,33 @@
 
     <!-- Rich Text Editor -->
     <div v-else-if="field.field_type === 'richtext'" class="border border-gray-300 rounded-lg overflow-hidden"
-         :class="{ 'border-amber-400': userPlan === 'basic' && isNearCharLimit(field), 'border-red-500': userPlan === 'basic' && isAtCharLimit(field) }">
+         :class="{ 'border-amber-400': enforcesLimit(field) && isNearCharLimit(field), 'border-red-500': enforcesLimit(field) && isAtCharLimit(field) }">
       <textarea
         v-model="modelValue[field.field_key]"
         :placeholder="field.placeholder"
         :required="field.is_required"
-        :maxlength="userPlan === 'basic' ? getTextareaMaxLength(field) : undefined"
+        :maxlength="enforcesLimit(field) ? getTextareaMaxLength(field) : undefined"
         rows="8"
         class="w-full px-3 py-2 text-input resize-none focus:ring-2 focus:ring-blue-500 focus:border-transparent origin-top"
         @input="$emit('update:modelValue', modelValue)"
       ></textarea>
       <div class="bg-gray-50 px-3 py-1 text-caption text-gray-500 border-t flex justify-between items-center"
-           :class="{ 'bg-amber-50 text-amber-700': userPlan === 'basic' && isNearCharLimit(field) }">
-        <span>Rich text editor (basic). Use formatting in your text.</span>
-        <!-- Basic Plan: Show limit and error -->
-        <span v-if="userPlan === 'basic' && isAtCharLimit(field)" class="text-red-500 font-bold">About Me cannot exceed 300 characters</span>
-        <span v-else-if="userPlan === 'basic'">
-           {{ (modelValue[field.field_key] || '').length }} / {{ getTextareaMaxLength(field) }}
+           :class="{ 'bg-amber-50 text-amber-700': enforcesLimit(field) && isNearCharLimit(field) }">
+        <span>Line breaks are kept on your profile.</span>
+        <!-- Plans with a limit: live counter, warning near the limit -->
+        <span v-if="enforcesLimit(field) && isOverCharLimit(field)" class="text-red-600 font-semibold" role="alert">
+           {{ formatCount((modelValue[field.field_key] || '').length) }} / {{ formatCount(getTextareaMaxLength(field)) }} — shorten to save
         </span>
-        <!-- Business/Premium Plan: Show count only, no limit -->
+        <span v-else-if="enforcesLimit(field) && isAtCharLimit(field)" class="text-red-600 font-semibold">
+           {{ formatCount(getTextareaMaxLength(field)) }} / {{ formatCount(getTextareaMaxLength(field)) }} — limit reached
+        </span>
+        <span v-else-if="enforcesLimit(field)">
+           {{ formatCount((modelValue[field.field_key] || '').length) }} / {{ formatCount(getTextareaMaxLength(field)) }}
+           <template v-if="isNearCharLimit(field)"> · almost at the limit</template>
+        </span>
+        <!-- Plans without a limit: count only -->
         <span v-else class="text-gray-500">
-           {{ (modelValue[field.field_key] || '').length }} characters
+           {{ formatCount((modelValue[field.field_key] || '').length) }} characters
         </span>
       </div>
     </div>
@@ -378,6 +387,7 @@ import ColorPicker from './ColorPicker.vue';
 import VideoInput from './VideoInput.vue';
 import GalleryUpload from './GalleryUpload.vue';
 import IconPicker from './IconPicker.vue';
+import { phoneError } from '~/utils/phone';
 
 const props = defineProps({
   field: {
@@ -402,6 +412,27 @@ const emit = defineEmits(['update:modelValue']);
 
 const { $api } = useNuxtApp();
 const uploading = ref(false);
+
+// Phone / WhatsApp fields: same rules as the API (App\Support\PhoneNumber).
+const telTouched = ref(false);
+const telError = computed(() => {
+  if (props.field.field_type !== 'tel') return '';
+  const value = props.modelValue[props.field.field_key];
+  if (!telTouched.value && !value) return '';
+  return phoneError(value, { whatsapp: /whatsapp/i.test(props.field.field_key || '') });
+});
+
+const formatCount = (n) => new Intl.NumberFormat().format(n || 0);
+
+// Personal biography limit by plan (mirrors NfcCardController::BIO_LIMITS).
+const BIO_LIMITS = { basic: 1000, premium: 1000 };
+const isBioField = (field) => {
+  const key = field.field_key?.toLowerCase() || '';
+  return key.includes('bio') || key.includes('biography') || key.includes('about');
+};
+// Bio follows the plan table; other rich-text fields keep the Basic-only limit.
+const enforcesLimit = (field) =>
+  isBioField(field) ? Boolean(BIO_LIMITS[props.userPlan]) : props.userPlan === 'basic';
 
 // Handle image upload - actually uploads to server
 const handleImageUpload = async (event, fieldKey) => {
@@ -511,16 +542,10 @@ const shouldShowField = computed(() => {
 
 // Textarea character limit helpers
 const getTextareaMaxLength = (field) => {
-  const fieldKey = field.field_key?.toLowerCase() || '';
-  const isBioField = fieldKey.includes('bio') || fieldKey.includes('biography') || fieldKey.includes('about');
-  
-  // Bio/About fields: 300 char limit for Basic plan only, unlimited for others
-  if (isBioField) {
-    if (props.userPlan === 'basic') {
-      return 300;
-    }
-    // Business/Premium plans have no limit - return a very high number
-    return 10000;
+  // Bio/About fields: 1,000 characters on Basic and Premium; Free and
+  // Business keep their previous behaviour (no practical limit).
+  if (isBioField(field)) {
+    return BIO_LIMITS[props.userPlan] || 10000;
   }
 
   // Otherwise, use backend max if provided
@@ -543,6 +568,10 @@ const isAtCharLimit = (field) => {
   const maxLength = getTextareaMaxLength(field);
   return currentLength >= maxLength;
 };
+
+// A biography saved before the limit existed may be longer; it is kept until
+// edited, and the counter asks the owner to shorten it before saving.
+const isOverCharLimit = (field) => (props.modelValue[field.field_key] || '').length > getTextareaMaxLength(field);
 
 // Tags input handling
 const newTagInput = ref('');

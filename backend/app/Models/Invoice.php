@@ -177,10 +177,7 @@ class Invoice extends Model
      */
     public function getSignedDownloadUrl($expiresInMinutes = 60): ?string
     {
-        if (!$this->pdf_path || !Storage::exists($this->pdf_path)) {
-            return null;
-        }
-
+        // The signed route rebuilds a missing PDF itself, so no file check here.
         return \URL::temporarySignedRoute(
             'invoices.download',
             now()->addMinutes($expiresInMinutes),
@@ -220,16 +217,14 @@ class Invoice extends Model
         $year = date('Y');
         $prefix = 'INV-' . $year . '-';
 
-        $lastInvoice = static::where('invoice_number', 'like', $prefix . '%')
-            ->orderBy('invoice_number', 'desc')
-            ->first();
+        // Regenerated versions carry a "-R{n}" suffix; only base numbers count.
+        $lastNumber = static::where('invoice_number', 'like', $prefix . '%')
+            ->where('invoice_number', 'not like', '%-R%')
+            ->pluck('invoice_number')
+            ->map(fn ($number) => (int) substr($number, strlen($prefix)))
+            ->max();
 
-        if ($lastInvoice) {
-            $lastNumber = (int) substr($lastInvoice->invoice_number, -5);
-            $newNumber = $lastNumber + 1;
-        } else {
-            $newNumber = 1;
-        }
+        $newNumber = ((int) $lastNumber) + 1;
 
         return $prefix . str_pad($newNumber, 5, '0', STR_PAD_LEFT);
     }

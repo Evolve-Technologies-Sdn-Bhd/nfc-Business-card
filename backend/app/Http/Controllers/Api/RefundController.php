@@ -3,321 +3,320 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Services\PaymentService;
-use App\Models\Transaction;
+use App\Models\ActivityLog;
+use App\Models\Invoice;
 use App\Models\Refund;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Validator;
-use Illuminate\Support\Facades\Log;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Services\NotificationService;
+use App\Services\PaymentService;
 use Exception;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Validator;
 
+/**
+ * Refunds.
+ *
+ * Customers request a refund for one of their paid invoices; every request is
+ * reviewed by an admin with the billing.refunds permission (there is no
+ * auto-approval: a physical card may already be printed or shipped). Approving
+ * sends the money back through Fiuu, or — for manual bank transfers — records
+ * the admin's payout reference. Customer and admins are notified at each step.
+ */
 class RefundController extends Controller
 {
-    protected $paymentService;
+    public const REASONS = [
+        'duplicate' => 'I was charged twice',
+        'error' => 'Payment or order error',
+        'requested' => 'I no longer need it',
+        'fraudulent' => "I didn't make this payment",
+        'other' => 'Other',
+    ];
 
-    public function __construct(PaymentService $paymentService)
-    {
-        $this->paymentService = $paymentService;
+    public function __construct(
+        protected PaymentService $paymentService,
+        protected NotificationService $notificationService,
+    ) {
     }
 
     /**
-     * Request a refund (user)
+     * POST /api/refunds — customer requests a refund for one of their invoices.
+     */
+    public function store(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'invoice_id' => 'required|integer',
+            'reason' => 'required|in:' . implode(',', array_keys(self::REASONS)),
+            'notes' => 'required_if:reason,other|nullable|string|max:1000',
+            'amount' => 'nullable|numeric|min:0.01',
+            'accept_policy' => 'accepted',
+        ], [
+            'notes.required_if' => 'Please tell us why you are requesting a refund.',
+            'accept_policy.accepted' => 'Please confirm you have read the refund policy.',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => $validator->errors()->first(), 'errors' => $validator->errors()], 422);
+        }
+
+        $user = $request->user();
+        $invoice = Invoice::where('id', $request->integer('invoice_id'))->where('user_id', $user->id)->first();
+        $transaction = $invoice?->transaction;
+
+        if (!$invoice || !$transaction || $transaction->user_id !== $user->id) {
+            return response()->json(['success' => false, 'message' => 'Invoice not found.'], 404);
+        }
+
+        if (!in_array($transaction->status, ['succeeded', 'partially_refunded'], true)) {
+            return response()->json(['success' => false, 'message' => 'Only paid invoices can be refunded.'], 422);
+        }
+
+        $refundable = (float) $transaction->refundable_amount;
+        if ($refundable <= 0) {
+            return response()->json(['success' => false, 'message' => 'This invoice has already been fully refunded.'], 422);
+        }
+
+        $amount = round((float) ($request->input('amount') ?? $refundable), 2);
+        if ($amount > $refundable + 0.001) {
+            return response()->json(['success' => false, 'message' => 'The amount is more than can be refunded (RM ' . number_format($refundable, 2) . ').'], 422);
+        }
+
+        // One open request per payment, so it can never be refunded twice.
+        $open = Refund::where('transaction_id', $transaction->id)->whereIn('status', ['pending', 'processing'])->exists();
+        if ($open) {
+            return response()->json(['success' => false, 'message' => 'A refund request for this invoice is already being reviewed.'], 409);
+        }
+
+        $refund = Refund::create([
+            'transaction_id' => $transaction->id,
+            'user_id' => $user->id,
+            'provider' => $transaction->provider,
+            'amount' => $amount,
+            'currency' => $transaction->currency ?: 'MYR',
+            'status' => 'pending',
+            'reason' => $request->input('reason'),
+            'notes' => trim((string) $request->input('notes')) ?: null,
+            'metadata' => [
+                'invoice_id' => $invoice->id,
+                'invoice_number' => $invoice->invoice_number,
+                'requested_via' => 'customer_portal',
+            ],
+        ]);
+
+        $this->audit($user, 'refund_requested', "Requested a refund of {$refund->currency} " . number_format($amount, 2) . " for invoice {$invoice->invoice_number}", $refund);
+
+        $this->notifySafely(fn () => $this->notificationService->create($user, 'system_message', [
+            'system_message' => "We received your refund request for invoice {$invoice->invoice_number} (RM " . number_format($amount, 2) . '). Our team will review it and let you know.',
+            'icon' => '↩️',
+            'action_url' => '/dashboard/invoices',
+            'action_text' => 'View invoices',
+        ]));
+
+        $admins = User::where('is_admin', true)->get()->filter(fn (User $a) => $a->hasAdminPermission('billing.refunds'))->pluck('id')->all();
+        if ($admins) {
+            $this->notifySafely(fn () => $this->notificationService->createForMultiple($admins, 'system_message', [
+                'system_message' => "New refund request from {$user->email}: invoice {$invoice->invoice_number}, RM " . number_format($amount, 2) . ' (' . self::REASONS[$refund->reason] . ').',
+                'icon' => '↩️',
+                'priority' => 'high',
+                'action_url' => '/AdminManagement/refunds',
+                'action_text' => 'Review refund',
+            ]));
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Refund request sent. We will review it and notify you.',
+            'refund' => $this->present($refund),
+        ], 201);
+    }
+
+    /**
+     * Legacy entry point by transaction reference. Same rules as store().
      */
     public function requestRefund(Request $request, $transactionId)
     {
-        $validator = Validator::make($request->all(), [
-            'amount' => 'nullable|numeric|min:0.01',
-            'reason' => 'required|in:duplicate,fraudulent,requested,error,other',
-            'notes' => 'nullable|string|max:500',
-        ]);
-
-        if ($validator->fails()) {
-            return response()->json([
-                'success' => false,
-                'errors' => $validator->errors(),
-            ], 422);
+        $transaction = Transaction::where('transaction_id', $transactionId)->where('user_id', $request->user()->id)->first();
+        $invoice = $transaction ? Invoice::where('transaction_id', $transaction->id)->whereNull('parent_invoice_id')->first() : null;
+        if (!$invoice) {
+            return response()->json(['success' => false, 'message' => 'Invoice not found.'], 404);
         }
+        $request->merge(['invoice_id' => $invoice->id]);
 
-        try {
-            $user = auth()->user();
-            $transaction = Transaction::where('transaction_id', $transactionId)
-                ->where('user_id', $user->id)
-                ->firstOrFail();
-
-            // Validate transaction can be refunded
-            if (!$transaction->isSuccessful()) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Only successful transactions can be refunded',
-                ], 400);
-            }
-
-            if ($transaction->refundable_amount <= 0) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Transaction has already been fully refunded',
-                ], 400);
-            }
-
-            $amount = $request->amount ?? $transaction->refundable_amount;
-
-            if ($amount > $transaction->refundable_amount) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Refund amount exceeds refundable amount',
-                ], 400);
-            }
-
-            // Duplicate guard: never allow a second refund request while one for
-            // the same transaction is already pending or being processed — that
-            // would let the same payment be refunded twice.
-            $existingRefund = Refund::where('transaction_id', $transaction->id)
-                ->whereIn('status', ['pending', 'processing'])
-                ->exists();
-
-            if ($existingRefund) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'A refund for this transaction is already pending review',
-                ], 409);
-            }
-
-            // Check if auto-approval or manual review required
-            $autoApprovalLimit = config('payment.refunds.auto_approval_limit');
-            $manualReviewRequired = config('payment.refunds.manual_review_required');
-
-            $data = [
-                'amount' => $amount,
-                'reason' => $request->reason,
-                'notes' => $request->notes,
-            ];
-
-            // Auto-approve if below limit
-            if ($amount <= $autoApprovalLimit) {
-                $refund = $this->paymentService->processRefund($transaction, $data);
-                
-                return response()->json([
-                    'success' => true,
-                    'message' => 'Refund processed successfully',
-                    'refund' => [
-                        'id' => $refund->id,
-                        'refund_id' => $refund->refund_id,
-                        'amount' => $refund->amount,
-                        'status' => $refund->status,
-                        'created_at' => $refund->created_at,
-                    ],
-                ], 201);
-            }
-
-            // Create pending refund for manual review
-            $refund = Refund::create([
-                'transaction_id' => $transaction->id,
-                'user_id' => $user->id,
-                'provider' => $transaction->provider,
-                'amount' => $amount,
-                'currency' => $transaction->currency,
-                'status' => 'pending',
-                'reason' => $request->reason,
-                'notes' => $request->notes,
-            ]);
-
-            Log::info('Refund requested', [
-                'refund_id' => $refund->refund_id,
-                'transaction_id' => $transaction->transaction_id,
-                'amount' => $amount,
-                'user_id' => $user->id,
-            ]);
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Refund request submitted for review',
-                'refund' => [
-                    'id' => $refund->id,
-                    'refund_id' => $refund->refund_id,
-                    'amount' => $refund->amount,
-                    'status' => $refund->status,
-                    'created_at' => $refund->created_at,
-                ],
-            ], 201);
-
-        } catch (Exception $e) {
-            Log::error('Refund request failed', [
-                'transaction_id' => $transactionId,
-                'error' => $e->getMessage(),
-            ]);
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Failed to request refund',
-            ], 500);
-        }
+        return $this->store($request);
     }
 
     /**
-     * Get refund details
-     */
-    public function show($refundId)
-    {
-        try {
-            $user = auth()->user();
-            $refund = Refund::where('refund_id', $refundId)
-                ->where('user_id', $user->id)
-                ->with(['transaction', 'processedBy'])
-                ->firstOrFail();
-
-            return response()->json([
-                'success' => true,
-                'refund' => [
-                    'id' => $refund->id,
-                    'refund_id' => $refund->refund_id,
-                    'transaction_id' => $refund->transaction->transaction_id,
-                    'amount' => $refund->amount,
-                    'currency' => $refund->currency,
-                    'status' => $refund->status,
-                    'reason' => $refund->reason,
-                    'notes' => $refund->notes,
-                    'processed_by' => $refund->processedBy ? $refund->processedBy->name : null,
-                    'processed_at' => $refund->processed_at,
-                    'failure_message' => $refund->failure_message,
-                    'created_at' => $refund->created_at,
-                ],
-            ]);
-
-        } catch (Exception $e) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Refund not found',
-            ], 404);
-        }
-    }
-
-    /**
-     * Get refund history for user
+     * GET /api/refunds — the customer's own refund requests.
      */
     public function index(Request $request)
     {
-        try {
-            $user = auth()->user();
-            $perPage = $request->get('per_page', 15);
+        $refunds = Refund::where('user_id', $request->user()->id)
+            ->orderByDesc('created_at')
+            ->limit(100)
+            ->get();
 
-            $query = Refund::where('user_id', $user->id)
-                ->with('transaction');
-
-            // Filter by status
-            if ($request->has('status')) {
-                $query->where('status', $request->status);
-            }
-
-            $refunds = $query->orderBy('created_at', 'desc')->paginate($perPage);
-
-            return response()->json([
-                'success' => true,
-                'refunds' => $refunds,
-            ]);
-
-        } catch (Exception $e) {
-            Log::error('Failed to fetch refunds', [
-                'user_id' => auth()->id(),
-                'error' => $e->getMessage(),
-            ]);
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Failed to fetch refunds',
-            ], 500);
-        }
+        return response()->json([
+            'success' => true,
+            'refunds' => $refunds->map(fn (Refund $r) => $this->present($r))->values(),
+            'reasons' => self::REASONS,
+        ]);
     }
 
     /**
-     * Process pending refund (admin only)
+     * GET /api/refunds/{refundId}
+     */
+    public function show(Request $request, $refundId)
+    {
+        $refund = Refund::where('refund_id', $refundId)->where('user_id', $request->user()->id)->first();
+        if (!$refund) {
+            return response()->json(['success' => false, 'message' => 'Refund not found.'], 404);
+        }
+
+        return response()->json(['success' => true, 'refund' => $this->present($refund)]);
+    }
+
+    /**
+     * POST /api/admin/payments/refunds/{refund}/process — approve or reject.
      */
     public function processRefund(Request $request, $refundId)
     {
-        // This middleware should be added in routes
+        $refund = Refund::where('refund_id', $refundId)->with(['transaction', 'user'])->first();
+        if (!$refund) {
+            return response()->json(['success' => false, 'message' => 'Refund not found.'], 404);
+        }
+
+        $isGateway = $refund->transaction?->provider === 'fiuu';
         $validator = Validator::make($request->all(), [
             'action' => 'required|in:approve,reject',
-            'notes' => 'nullable|string|max:500',
+            'notes' => 'required_if:action,reject|nullable|string|max:1000',
+            // Money for manual bank transfers is sent by the admin outside the
+            // system; the transfer reference is the proof that it was sent.
+            'payout_reference' => ($isGateway ? 'nullable' : 'required_if:action,approve') . '|nullable|string|max:100',
+        ], [
+            'notes.required_if' => 'Tell the customer why the refund is rejected.',
+            'payout_reference.required_if' => 'Enter the bank transfer reference for the money you sent back.',
         ]);
-
         if ($validator->fails()) {
-            return response()->json([
-                'success' => false,
-                'errors' => $validator->errors(),
-            ], 422);
+            return response()->json(['success' => false, 'message' => $validator->errors()->first(), 'errors' => $validator->errors()], 422);
+        }
+
+        if ($refund->status !== 'pending') {
+            return response()->json(['success' => false, 'message' => 'This refund has already been processed.'], 409);
+        }
+
+        $admin = $request->user();
+        $invoiceNumber = $refund->metadata['invoice_number'] ?? null;
+        $what = $invoiceNumber ? "invoice {$invoiceNumber}" : 'your payment';
+
+        if ($request->input('action') === 'reject') {
+            $refund->update([
+                'status' => 'cancelled',
+                'notes' => $refund->notes,
+                'processed_by' => $admin->id,
+                'processed_at' => now(),
+                'metadata' => array_merge($refund->metadata ?? [], ['decision_note' => $request->input('notes')]),
+            ]);
+            $this->audit($admin, 'refund_rejected', "Rejected refund {$refund->refund_id}", $refund);
+            if ($refund->user) {
+                $this->notifySafely(fn () => $this->notificationService->create($refund->user, 'system_message', [
+                    'system_message' => "Your refund request for {$what} was not approved. Reason: " . $request->input('notes'),
+                    'icon' => '↩️',
+                    'priority' => 'high',
+                    'action_url' => '/dashboard/invoices',
+                    'action_text' => 'View invoices',
+                ]));
+            }
+
+            return response()->json(['success' => true, 'message' => 'Refund rejected and the customer was notified.', 'refund' => $this->present($refund->fresh())]);
         }
 
         try {
-            $admin = auth()->user();
-            
-            if (!$admin->is_admin) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Unauthorized. Admin access required.',
-                ], 403);
-            }
-
-            $refund = Refund::where('refund_id', $refundId)
-                ->with('transaction')
-                ->firstOrFail();
-
-            if ($refund->status !== 'pending') {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Refund has already been processed',
-                ], 400);
-            }
-
-            if ($request->action === 'approve') {
-                // Process the refund — pass the existing pending record so the
-                // service updates it instead of creating a duplicate.
-                $data = [
-                    'amount' => $refund->amount,
-                    'reason' => $refund->reason,
-                    'notes' => $request->notes ?? $refund->notes,
-                    'processed_by' => $admin->id,
-                ];
-
-                $refund = $this->paymentService->processRefund($refund->transaction, $data, $refund);
-
-                return response()->json([
-                    'success' => true,
-                    'message' => 'Refund approved and processed',
-                    'refund' => [
-                        'id' => $refund->id,
-                        'status' => $refund->status,
-                        'processed_at' => $refund->processed_at,
-                    ],
-                ]);
-            } else {
-                // Reject the refund
-                $refund->update([
-                    'status' => 'cancelled',
-                    'notes' => $request->notes ?? $refund->notes,
-                    'processed_by' => $admin->id,
-                    'processed_at' => now(),
-                ]);
-
-                return response()->json([
-                    'success' => true,
-                    'message' => 'Refund rejected',
-                ]);
-            }
-
+            $refund = $this->paymentService->processRefund($refund->transaction, [
+                'amount' => (float) $refund->amount,
+                'reason' => $refund->reason,
+                'notes' => $refund->notes,
+                'processed_by' => $admin->id,
+                'decision_note' => $request->input('notes'),
+                'payout_reference' => $request->input('payout_reference'),
+            ], $refund);
         } catch (Exception $e) {
-            Log::error('Refund processing failed', [
-                'refund_id' => $refundId,
-                'error' => $e->getMessage(),
-            ]);
+            Log::error('Refund approval failed', ['refund_id' => $refund->refund_id, 'error' => $e->getMessage()]);
+
+            return response()->json(['success' => false, 'message' => 'The refund could not be processed: ' . $e->getMessage()], 500);
+        }
+
+        if ($refund->status !== 'succeeded') {
+            $this->audit($admin, 'refund_failed', "Refund {$refund->refund_id} failed at the gateway", $refund);
 
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to process refund',
-            ], 500);
+                'message' => 'The payment gateway did not accept the refund. It is marked as failed; nothing was changed on the payment.' . ($refund->failure_message ? ' Gateway said: ' . $refund->failure_message : ''),
+                'refund' => $this->present($refund),
+            ], 502);
+        }
+
+        $this->audit($admin, 'refund_approved', "Approved refund {$refund->refund_id} ({$refund->currency} " . number_format((float) $refund->amount, 2) . ')', $refund);
+        if ($refund->user) {
+            $this->notifySafely(fn () => $this->notificationService->create($refund->user, 'system_message', [
+                'system_message' => "Your refund of RM " . number_format((float) $refund->amount, 2) . " for {$what} was approved. "
+                    . ($isGateway ? 'It goes back to your original payment method; banks usually take 5–14 working days.' : 'The money has been transferred to your bank account.'),
+                'icon' => '✅',
+                'priority' => 'high',
+                'action_url' => '/dashboard/invoices',
+                'action_text' => 'View invoices',
+            ]));
+        }
+
+        return response()->json(['success' => true, 'message' => 'Refund approved and the customer was notified.', 'refund' => $this->present($refund)]);
+    }
+
+    private function present(Refund $refund): array
+    {
+        $meta = $refund->metadata ?? [];
+
+        return [
+            'id' => $refund->id,
+            'refund_id' => $refund->refund_id,
+            'transaction_id' => $refund->transaction_id,
+            'invoice_id' => $meta['invoice_id'] ?? null,
+            'invoice_number' => $meta['invoice_number'] ?? null,
+            'amount' => (float) $refund->amount,
+            'currency' => $refund->currency,
+            'status' => $refund->status,
+            'reason' => $refund->reason,
+            'reason_label' => self::REASONS[$refund->reason] ?? ucfirst((string) $refund->reason),
+            'notes' => $refund->notes,
+            'decision_note' => $meta['decision_note'] ?? null,
+            'processed_at' => $refund->processed_at,
+            'created_at' => $refund->created_at,
+        ];
+    }
+
+    private function audit(User $actor, string $type, string $description, Refund $refund): void
+    {
+        try {
+            ActivityLog::logActivity($actor, $type, $description, [
+                'entity_type' => 'refund',
+                'entity_id' => $refund->id,
+                'metadata' => ['refund_id' => $refund->refund_id, 'amount' => (float) $refund->amount, 'status' => $refund->status],
+            ]);
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    private function notifySafely(callable $send): void
+    {
+        try {
+            $send();
+        } catch (\Throwable $e) {
+            Log::warning('Refund notification failed: ' . $e->getMessage());
         }
     }
 
     /**
-     * Get pending refunds (admin only)
+     * Pending refunds for the admin review page.
      */
     public function getPendingRefunds(Request $request)
     {

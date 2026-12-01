@@ -627,6 +627,8 @@ const FIELD_LABELS = {
   website: "website",
   address: "address",
   logo: "company logo",
+  // Filled automatically with the customer's own profile link; nothing to enter.
+  profile_url: "QR code to your profile",
 };
 const printedFields = computed(() => {
   if (designMethod.value !== "template" || !selectedTemplateData.value) return [];

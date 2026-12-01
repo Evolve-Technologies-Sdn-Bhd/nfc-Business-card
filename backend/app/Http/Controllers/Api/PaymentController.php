@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Services\PaymentService;
+use App\Services\PaymentSettings;
 use App\Models\Transaction;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -26,9 +27,10 @@ class PaymentController extends Controller
     {
         try {
             $rails = [];
+            $settings = app(PaymentSettings::class);
 
             // Card payments
-            if (config('payment.rails.card.enabled')) {
+            if ($settings->isRailEnabled('card')) {
                 $rails['card'] = [
                     'enabled' => true,
                     'name' => 'Credit/Debit Card',
@@ -42,7 +44,7 @@ class PaymentController extends Controller
             }
 
             // FPX
-            if (config('payment.rails.fpx.enabled')) {
+            if ($settings->isRailEnabled('fpx')) {
                 $rails['fpx'] = [
                     'enabled' => true,
                     'name' => 'FPX Online Banking',
@@ -56,7 +58,7 @@ class PaymentController extends Controller
             }
 
             // DuitNow
-            if (config('payment.rails.duitnow.enabled')) {
+            if ($settings->isRailEnabled('duitnow')) {
                 $rails['duitnow'] = [
                     'enabled' => true,
                     'name' => 'DuitNow Online Banking',
@@ -68,9 +70,12 @@ class PaymentController extends Controller
             }
 
             // E-wallets
-            if (config('payment.rails.ewallet.enabled')) {
+            if ($settings->isRailEnabled('ewallet')) {
                 $wallets = [];
                 foreach (config('payment.rails.ewallet.wallets') as $key => $wallet) {
+                    if (!$settings->isWalletEnabled($key)) {
+                        continue;
+                    }
                     $wallets[$key] = [
                         'name' => $wallet['name'],
                         'logo' => $wallet['logo'],
@@ -90,13 +95,14 @@ class PaymentController extends Controller
             }
 
             // Manual bank transfer
-            if (config('payment.rails.manual_bank.enabled')) {
+            if ($settings->isRailEnabled('manual_bank')) {
                 $rails['manual_bank'] = [
                     'enabled' => true,
                     'name' => 'Manual Bank Transfer',
                     'description' => 'Direct transfer to our bank account',
                     'icon' => '🏛️',
-                    'accounts' => config('payment.rails.manual_bank.accounts'),
+                    'accounts' => $settings->bankAccounts(),
+                    'instructions' => $settings->instructions() ?: null,
                     'verification_required' => config('payment.rails.manual_bank.verification_required'),
                 ];
             }
@@ -179,6 +185,21 @@ class PaymentController extends Controller
             ], 422);
         }
 
+        // Refuse a method the admin (or the environment) has switched off.
+        $paymentSettings = app(PaymentSettings::class);
+        if (!$paymentSettings->isRailEnabled($request->payment_rail)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This payment method is not available right now. Please choose another one.',
+            ], 422);
+        }
+        if ($request->payment_rail === 'ewallet' && $request->filled('wallet_type') && !$paymentSettings->isWalletEnabled($request->wallet_type)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This e-wallet is not available right now. Please choose another one.',
+            ], 422);
+        }
+
         $data = $request->all();
 
         // Onboarding card checkout: price it on the server and refuse an amount
@@ -248,9 +269,10 @@ class PaymentController extends Controller
             // and the upload step never appears.
             $bankDetails = null;
             if ($request->payment_rail === 'manual_bank') {
-                $accounts = config('payment.rails.manual_bank.accounts', []);
+                $accounts = $paymentSettings->bankAccounts();
                 $bankDetails = [
                     'reference_code' => $transaction->bank_reference_code,
+                    'instructions' => $paymentSettings->instructions() ?: null,
                     'account_name' => $accounts[0]['account_name'] ?? null,
                     'banks' => array_map(fn ($account) => [
                         'name' => $account['bank_name'] ?? '',

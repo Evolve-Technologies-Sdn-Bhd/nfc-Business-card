@@ -127,6 +127,9 @@
                   :label="getStatusLabel(invoice.status)"
                   :tone="statusTone(invoice.status)"
                 />
+                <p v-if="refundNote(invoice)" class="mt-1 text-caption" :class="refundNote(invoice).cls" :title="refundNote(invoice).title">
+                  {{ refundNote(invoice).text }}
+                </p>
               </td>
               <td class="admin-col-actions">
                 <div class="flex items-center justify-end gap-1.5">
@@ -139,6 +142,16 @@
                     View
                   </button>
                   <InvoiceDownloadButton :invoice="invoice" />
+                  <button
+                    v-if="canRequestRefund(invoice)"
+                    type="button"
+                    class="admin-btn admin-btn--ghost admin-btn--sm"
+                    title="Request a refund for this invoice"
+                    @click="refundInvoice = invoice"
+                  >
+                    <Icon name="heroicons:arrow-uturn-left" class="h-4 w-4" />
+                    Refund
+                  </button>
                 </div>
               </td>
             </tr>
@@ -158,6 +171,13 @@
       @page-change="changePage"
       @per-page-change="changePerPage"
     />
+    <RefundRequestDialog
+      v-if="!isAdminScope"
+      :show="!!refundInvoice"
+      :invoice="refundInvoice"
+      @close="refundInvoice = null"
+      @submitted="loadRefunds"
+    />
   </div>
 </template>
 
@@ -165,6 +185,7 @@
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { useInvoices } from '~/composables/useInvoices';
 import InvoiceDownloadButton from './InvoiceDownloadButton.vue';
+import RefundRequestDialog from './RefundRequestDialog.vue';
 
 const emit = defineEmits(['preview']);
 
@@ -177,6 +198,44 @@ const {
   formatDate,
   getStatusLabel,
 } = useInvoices();
+
+// ── Refunds (customer view only; this list is also used on admin pages) ──
+const { $api } = useNuxtApp();
+const route = useRoute();
+const isAdminScope = computed(() => String(route.path || '').startsWith('/AdminManagement'));
+const refunds = ref([]);
+const refundInvoice = ref(null);
+
+const loadRefunds = async () => {
+  if (isAdminScope.value) return;
+  try {
+    const response = await $api.get('/refunds');
+    refunds.value = response?.refunds || [];
+  } catch (_) {
+    refunds.value = [];
+  }
+};
+
+// Latest refund request per invoice (by invoice id, else by payment).
+const latestRefund = (invoice) =>
+  refunds.value.find((r) => r.invoice_id === invoice.id || (r.transaction_id && r.transaction_id === invoice.transaction_id));
+
+const canRequestRefund = (invoice) => {
+  if (isAdminScope.value || invoice.status !== 'paid') return false;
+  const last = latestRefund(invoice);
+  return !last || !['pending', 'processing'].includes(last.status);
+};
+
+const refundNote = (invoice) => {
+  const last = latestRefund(invoice);
+  if (!last) return null;
+  const amount = formatCurrency(last.amount, last.currency);
+  if (['pending', 'processing'].includes(last.status)) return { text: `Refund requested (${amount}) · under review`, cls: 'text-warning-700' };
+  if (last.status === 'succeeded') return { text: `Refunded ${amount}`, cls: 'text-success-700' };
+  if (last.status === 'failed') return { text: 'Refund could not be processed — our team will contact you', cls: 'text-error-600' };
+  if (last.status === 'cancelled') return { text: 'Refund request declined', cls: 'text-secondary-500', title: last.decision_note || '' };
+  return null;
+};
 
 const filters = ref({
   status: '',
@@ -263,6 +322,7 @@ const loadInvoices = async () => {
 
 onMounted(() => {
   loadInvoices();
+  loadRefunds();
 });
 
 onBeforeUnmount(() => {

@@ -1,444 +1,275 @@
+@php
+    // Snapshot fields. Older invoices stored address parts separately and a
+    // logo URL; newer ones store a single address block and an embedded logo.
+    $c = is_array($company ?? null) ? $company : [];
+    $addressLines = [];
+    if (!empty($c['address'])) {
+        $addressLines = preg_split('/\r\n|\r|\n/', trim($c['address']));
+    }
+    $cityLine = trim(implode(' ', array_filter([$c['postal_code'] ?? null, $c['city'] ?? null])));
+    if ($cityLine !== '' && !in_array($cityLine, $addressLines, true)) {
+        $addressLines[] = trim($cityLine . (!empty($c['state']) ? ', ' . $c['state'] : ''));
+    }
+    if (!empty($c['country']) && !empty($c['city'])) {
+        $addressLines[] = $c['country'];
+    }
+    $addressLines = array_values(array_filter(array_map('trim', $addressLines)));
+
+    $cust = is_array($customer ?? null) ? $customer : [];
+    $custCity = trim(implode(' ', array_filter([$cust['postal_code'] ?? null, $cust['city'] ?? null])));
+    $custLines = array_values(array_filter([
+        $cust['company'] ?? null,
+        $cust['address'] ?? null,
+        trim($custCity . (!empty($cust['state']) ? ', ' . $cust['state'] : '')),
+        $cust['country'] ?? null,
+    ]));
+
+    $meta = is_array($invoice->metadata ?? null) ? $invoice->metadata : [];
+    $currency = $invoice->currency ?: 'MYR';
+    $money = fn ($v) => $currency . ' ' . number_format((float) $v, 2);
+    $date = fn ($d) => $d ? \Illuminate\Support\Carbon::parse($d)->format('d M Y') : '—';
+    $status = strtolower((string) $invoice->status);
+    $statusLabel = ['paid' => 'Paid', 'issued' => 'Awaiting payment', 'draft' => 'Draft', 'cancelled' => 'Cancelled', 'refunded' => 'Refunded'][$status] ?? ucfirst($status);
+    $bank = $c['bank'] ?? null;
+    $logo = $c['logo_data_uri'] ?? null;
+    $isSample = !empty($sample);
+@endphp
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Invoice {{ $invoice->invoice_number }}</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
-        body {
-            font-family: 'DejaVu Sans', 'Arial', sans-serif;
-            font-size: 12px;
-            color: #333;
-            line-height: 1.6;
-        }
-        
-        .invoice-container {
-            max-width: 800px;
-            margin: 0 auto;
-            padding: 40px;
-        }
-        
-        .header {
-            display: table;
-            width: 100%;
-            margin-bottom: 40px;
-        }
-        
-        .header-left, .header-right {
-            display: table-cell;
-            vertical-align: top;
-            width: 50%;
-        }
-        
-        .header-right {
-            text-align: right;
-        }
-        
-        .logo {
-            max-width: 150px;
-            margin-bottom: 10px;
-        }
-        
-        .company-name {
-            font-size: 24px;
-            font-weight: bold;
-            color: #2563eb;
-            margin-bottom: 5px;
-        }
-        
-        .company-details {
-            font-size: 11px;
-            color: #666;
-            line-height: 1.4;
-        }
-        
-        .invoice-title {
-            font-size: 32px;
-            font-weight: bold;
-            color: #1f2937;
-            margin-bottom: 5px;
-        }
-        
-        .invoice-meta {
-            font-size: 11px;
-            color: #666;
-        }
-        
-        .invoice-meta strong {
-            color: #333;
-        }
-        
-        .billing-section {
-            display: table;
-            width: 100%;
-            margin: 30px 0;
-            background: #f9fafb;
-            padding: 20px;
-            border-radius: 8px;
-        }
-        
-        .bill-to, .bill-from {
-            display: table-cell;
-            width: 50%;
-            vertical-align: top;
-        }
-        
-        .section-title {
-            font-size: 11px;
-            font-weight: bold;
-            text-transform: uppercase;
-            color: #6b7280;
-            margin-bottom: 8px;
-            letter-spacing: 0.5px;
-        }
-        
-        .bill-details {
-            font-size: 12px;
-            line-height: 1.6;
-        }
-        
-        .bill-details strong {
-            display: block;
-            margin-bottom: 3px;
-            color: #1f2937;
-        }
-        
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            margin: 30px 0;
-        }
-        
-        th {
-            background: #1f2937;
-            color: white;
-            padding: 12px;
-            text-align: left;
-            font-size: 11px;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-        }
-        
-        th.text-right, td.text-right {
-            text-align: right;
-        }
-        
-        th.text-center, td.text-center {
-            text-align: center;
-        }
-        
-        td {
-            padding: 12px;
-            border-bottom: 1px solid #e5e7eb;
-            font-size: 12px;
-        }
-        
-        tr:last-child td {
-            border-bottom: none;
-        }
-        
-        tr:nth-child(even) {
-            background: #f9fafb;
-        }
-        
-        .totals-section {
-            margin-top: 20px;
-            text-align: right;
-        }
-        
-        .totals-table {
-            display: inline-block;
-            min-width: 300px;
-        }
-        
-        .totals-row {
-            display: table;
-            width: 100%;
-            padding: 8px 0;
-        }
-        
-        .totals-label {
-            display: table-cell;
-            text-align: left;
-            font-size: 12px;
-            color: #6b7280;
-        }
-        
-        .totals-value {
-            display: table-cell;
-            text-align: right;
-            font-size: 12px;
-            font-weight: 600;
-            color: #1f2937;
-        }
-        
-        .total-amount {
-            background: #1f2937;
-            color: white;
-            padding: 12px;
-            margin-top: 10px;
-            border-radius: 4px;
-        }
-        
-        .total-amount .totals-label,
-        .total-amount .totals-value {
-            color: white;
-            font-size: 16px;
-            font-weight: bold;
-        }
-        
-        .payment-info {
-            background: #eff6ff;
-            border-left: 4px solid #2563eb;
-            padding: 15px;
-            margin: 30px 0;
-            border-radius: 4px;
-        }
-        
-        .payment-info-title {
-            font-weight: bold;
-            color: #1e40af;
-            margin-bottom: 8px;
-            font-size: 13px;
-        }
-        
-        .payment-info-content {
-            font-size: 11px;
-            color: #1e3a8a;
-            line-height: 1.6;
-        }
-        
-        .status-badge {
-            display: inline-block;
-            padding: 4px 12px;
-            border-radius: 12px;
-            font-size: 10px;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-        }
-        
-        .status-paid {
-            background: #d1fae5;
-            color: #065f46;
-        }
-        
-        .status-issued {
-            background: #dbeafe;
-            color: #1e40af;
-        }
-        
-        .status-cancelled {
-            background: #fee2e2;
-            color: #991b1b;
-        }
-        
-        .status-draft {
-            background: #f3f4f6;
-            color: #374151;
-        }
-        
-        .notes {
-            margin: 30px 0;
-            padding: 15px;
-            background: #f9fafb;
-            border-radius: 4px;
-        }
-        
-        .notes-title {
-            font-weight: bold;
-            margin-bottom: 8px;
-            color: #1f2937;
-            font-size: 13px;
-        }
-        
-        .notes-content {
-            font-size: 11px;
-            color: #6b7280;
-            line-height: 1.6;
-        }
-        
-        .footer {
-            margin-top: 50px;
-            padding-top: 20px;
-            border-top: 2px solid #e5e7eb;
-            text-align: center;
-            font-size: 10px;
-            color: #9ca3af;
-        }
-        
-        .page-break {
-            page-break-after: always;
-        }
-    </style>
+<meta charset="UTF-8">
+<title>Invoice {{ $invoice->invoice_number }}</title>
+<style>
+    @page { margin: 0; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: 'DejaVu Sans', sans-serif; font-size: 9.5pt; color: #1c2030; line-height: 1.45; }
+    .band { background: #12162a; height: 10px; }
+    .brass { background: #c2a068; height: 3px; }
+    .page { padding: 26px 40px 120px 40px; }
+    table { border-collapse: collapse; width: 100%; }
+    td, th { vertical-align: top; }
+
+    .letterhead td { padding: 0; }
+    .logo { max-height: 46px; max-width: 170px; margin-bottom: 6px; }
+    .company-name { font-size: 15pt; font-weight: bold; color: #12162a; letter-spacing: 0.2px; }
+    .company-meta { font-size: 8pt; color: #5b6072; margin-top: 3px; }
+    .company-meta span.sep { color: #c2a068; padding: 0 4px; }
+    .doc-title { font-size: 22pt; font-weight: bold; color: #12162a; letter-spacing: 3px; text-align: right; }
+    .doc-number { text-align: right; font-size: 9pt; color: #5b6072; margin-top: 2px; }
+    .status { display: inline-block; margin-top: 8px; padding: 3px 10px; border-radius: 10px; font-size: 7.5pt; font-weight: bold; letter-spacing: 0.6px; text-transform: uppercase; }
+    .status-paid { background: #e6f4ea; color: #1e6b3a; }
+    .status-issued, .status-draft { background: #fdf3e1; color: #8a5a10; }
+    .status-cancelled, .status-refunded { background: #fbe9e9; color: #9b2c2c; }
+
+    .rule { border-top: 1px solid #e4dfd3; margin: 18px 0; }
+
+    .label { font-size: 7pt; font-weight: bold; letter-spacing: 1px; text-transform: uppercase; color: #a08550; margin-bottom: 4px; }
+    .party-name { font-weight: bold; font-size: 10.5pt; color: #12162a; }
+    .muted { color: #5b6072; }
+    .facts td { padding: 2px 0; font-size: 8.8pt; }
+    .facts td.k { color: #5b6072; width: 46%; }
+    .facts td.v { color: #1c2030; text-align: right; }
+
+    .items { margin-top: 6px; }
+    .items th { background: #12162a; color: #f6f1e6; font-size: 7.5pt; letter-spacing: 0.8px; text-transform: uppercase; padding: 8px 10px; text-align: left; }
+    .items td { padding: 9px 10px; border-bottom: 1px solid #ece7dc; font-size: 9pt; }
+    .items tr.alt td { background: #faf7f0; }
+    .r, .items th.r { text-align: right; }
+    .c, .items th.c { text-align: center; }
+
+    .totals { width: 46%; margin-left: 54%; margin-top: 10px; }
+    .totals td { padding: 5px 10px; font-size: 9pt; }
+    .totals td.k { color: #5b6072; }
+    .totals tr.grand td { border-top: 2px solid #c2a068; font-size: 11.5pt; font-weight: bold; color: #12162a; padding-top: 9px; }
+
+    .box { border: 1px solid #e4dfd3; background: #faf7f0; padding: 10px 12px; border-radius: 4px; }
+    .box-title { font-size: 7.5pt; font-weight: bold; letter-spacing: 0.8px; text-transform: uppercase; color: #12162a; margin-bottom: 4px; }
+    .small { font-size: 8.3pt; }
+
+    .footer { position: fixed; bottom: 0; left: 0; right: 0; }
+    .footer-inner { padding: 10px 40px 14px 40px; font-size: 7.5pt; color: #5b6072; }
+    .footer-note { color: #12162a; font-weight: bold; font-size: 8.5pt; margin-bottom: 3px; }
+
+    .sample { position: fixed; top: 42%; left: 0; right: 0; text-align: center; font-size: 72pt; font-weight: bold; color: rgba(194, 160, 104, 0.16); letter-spacing: 14px; }
+</style>
 </head>
 <body>
-    <div class="invoice-container">
-        <!-- Header -->
-        <div class="header">
-            <div class="header-left">
-                @if(!empty($company['logo_url']))
-                    <img src="{{ $company['logo_url'] }}" alt="{{ $company['name'] }}" class="logo">
+@if($isSample)
+    <div class="sample">SAMPLE</div>
+@endif
+
+<div class="band"></div>
+<div class="brass"></div>
+
+<div class="page">
+    {{-- Letterhead --}}
+    <table class="letterhead">
+        <tr>
+            <td style="width: 62%;">
+                @if($logo)
+                    <img src="{{ $logo }}" class="logo" alt="">
                 @endif
-                <div class="company-name">{{ $company['name'] }}</div>
-                <div class="company-details">
-                    {{ $company['address'] }}<br>
-                    {{ $company['city'] }}, {{ $company['state'] }} {{ $company['postal_code'] }}<br>
-                    {{ $company['country'] }}<br>
-                    <br>
-                    Phone: {{ $company['phone'] }}<br>
-                    Email: {{ $company['email'] }}<br>
-                    @if(!empty($company['tax_id']))
-                        Tax ID: {{ $company['tax_id'] }}
+                <div class="company-name">{{ $c['name'] ?? config('app.name') }}</div>
+                @if(!empty($c['reg_no']) || !empty($c['tax_id']))
+                    <div class="company-meta">
+                        @if(!empty($c['reg_no']))Reg. No. {{ $c['reg_no'] }}@endif
+                        @if(!empty($c['reg_no']) && !empty($c['tax_id']))<span class="sep">|</span>@endif
+                        @if(!empty($c['tax_id']))SST / Tax ID {{ $c['tax_id'] }}@endif
+                    </div>
+                @endif
+                <div class="company-meta">
+                    @foreach($addressLines as $line){{ $line }}<br>@endforeach
+                </div>
+                <div class="company-meta">
+                    @php $contact = array_values(array_filter([$c['phone'] ?? null, $c['email'] ?? null, preg_replace('#^https?://#', '', (string) ($c['website'] ?? ''))])); @endphp
+                    @foreach($contact as $i => $item){{ $item }}@if($i < count($contact) - 1)<span class="sep">•</span>@endif @endforeach
+                </div>
+            </td>
+            <td style="width: 38%;">
+                <div class="doc-title">INVOICE</div>
+                <div class="doc-number">{{ $invoice->invoice_number }}</div>
+                <div style="text-align: right;">
+                    <span class="status status-{{ $status }}">{{ $statusLabel }}</span>
+                </div>
+            </td>
+        </tr>
+    </table>
+
+    <div class="rule"></div>
+
+    {{-- Bill to + invoice facts --}}
+    <table>
+        <tr>
+            <td style="width: 52%; padding-right: 24px;">
+                <div class="label">Bill to</div>
+                <div class="party-name">{{ $cust['name'] ?? '' }}</div>
+                @if(!empty($cust['email']))<div class="muted">{{ $cust['email'] }}</div>@endif
+                @if(!empty($cust['phone']))<div class="muted">{{ $cust['phone'] }}</div>@endif
+                @foreach($custLines as $line)<div class="muted">{{ $line }}</div>@endforeach
+            </td>
+            <td style="width: 48%;">
+                <div class="label">Invoice details</div>
+                <table class="facts">
+                    <tr><td class="k">Invoice date</td><td class="v">{{ $date($invoice->issued_at ?? $invoice->created_at) }}</td></tr>
+                    <tr><td class="k">Due date</td><td class="v">{{ $date($invoice->due_date) }}</td></tr>
+                    @if(!empty($meta['order_number']))
+                        <tr><td class="k">Order reference</td><td class="v">{{ $meta['order_number'] }}</td></tr>
+                    @endif
+                    @if(!empty($meta['payment_method']))
+                        <tr><td class="k">Payment method</td><td class="v">{{ $meta['payment_method'] }}</td></tr>
+                    @endif
+                    @if(!empty($meta['payment_reference']) || !empty($meta['transaction_id']))
+                        <tr><td class="k">Payment reference</td><td class="v">{{ $meta['payment_reference'] ?? $meta['transaction_id'] }}</td></tr>
+                    @endif
+                    @if($invoice->version > 1)
+                        <tr><td class="k">Revision</td><td class="v">{{ $invoice->version }}</td></tr>
+                    @endif
+                </table>
+            </td>
+        </tr>
+    </table>
+
+    {{-- Line items --}}
+    <table class="items" style="margin-top: 22px;">
+        <thead>
+            <tr>
+                <th style="width: 54%;">Description</th>
+                <th class="c" style="width: 10%;">Qty</th>
+                <th class="r" style="width: 18%;">Unit price</th>
+                <th class="r" style="width: 18%;">Amount</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach(($lineItems ?? []) as $i => $item)
+                <tr class="{{ $i % 2 ? 'alt' : '' }}">
+                    <td>{{ $item['description'] ?? '' }}</td>
+                    <td class="c">{{ $item['quantity'] ?? 1 }}</td>
+                    <td class="r">{{ $money($item['unit_price'] ?? 0) }}</td>
+                    <td class="r">{{ $money($item['amount'] ?? 0) }}</td>
+                </tr>
+            @endforeach
+        </tbody>
+    </table>
+
+    {{-- Totals --}}
+    <table class="totals">
+        <tr><td class="k">Subtotal</td><td class="r">{{ $money($invoice->subtotal) }}</td></tr>
+        @if((float) $invoice->discount_amount > 0)
+            <tr><td class="k">Discount</td><td class="r">− {{ $money($invoice->discount_amount) }}</td></tr>
+        @endif
+        @if((float) $invoice->tax_amount > 0)
+            <tr><td class="k">Tax{{ (float) $invoice->tax_rate > 0 ? ' (' . rtrim(rtrim(number_format((float) $invoice->tax_rate, 2), '0'), '.') . '%)' : '' }}</td><td class="r">{{ $money($invoice->tax_amount) }}</td></tr>
+        @endif
+        <tr class="grand"><td>Total</td><td class="r">{{ $money($invoice->total_amount) }}</td></tr>
+        @if(in_array($status, ['paid', 'refunded'], true))
+            <tr><td class="k">Amount paid</td><td class="r">{{ $money($invoice->total_amount) }}</td></tr>
+        @endif
+        @if(!empty($meta['refunded_amount']) && (float) $meta['refunded_amount'] > 0)
+            <tr><td class="k">Refunded</td><td class="r">− {{ $money($meta['refunded_amount']) }}</td></tr>
+        @endif
+        @if($status === 'paid' && empty($meta['refunded_amount']))
+            <tr><td class="k"><strong>Balance due</strong></td><td class="r"><strong>{{ $money(0) }}</strong></td></tr>
+        @endif
+    </table>
+
+    {{-- Payment + notes --}}
+    <table style="margin-top: 26px;">
+        <tr>
+            <td style="width: 50%; padding-right: 10px;">
+                <div class="box">
+                    <div class="box-title">Payment</div>
+                    @if($status === 'paid')
+                        <div class="small">Received{{ $invoice->paid_at ? ' on ' . $date($invoice->paid_at) : '' }}{{ !empty($meta['payment_method']) ? ' via ' . $meta['payment_method'] : '' }}. Thank you.</div>
+                    @elseif($bank)
+                        <div class="small">Please transfer to:</div>
+                        <div class="small"><strong>{{ $bank['bank_name'] ?? '' }}</strong></div>
+                        <div class="small">{{ $bank['account_name'] ?? '' }}</div>
+                        <div class="small">Account no. {{ $bank['account_number'] ?? '' }}</div>
+                        <div class="small muted">Use {{ $invoice->invoice_number }} as the payment reference.</div>
+                    @else
+                        <div class="small">Payment is due by {{ $date($invoice->due_date) }}.</div>
+                    @endif
+                    @if(!empty($c['payment_notes']))
+                        <div class="small muted" style="margin-top: 4px;">{{ $c['payment_notes'] }}</div>
                     @endif
                 </div>
-            </div>
-            <div class="header-right">
-                <div class="invoice-title">INVOICE</div>
-                <div class="invoice-meta">
-                    <strong>Invoice #:</strong> {{ $invoice->invoice_number }}<br>
-                    <strong>Date:</strong> {{ $invoice->created_at->format('M d, Y') }}<br>
-                    @if($invoice->issued_at)
-                        <strong>Issued:</strong> {{ $invoice->issued_at->format('M d, Y') }}<br>
-                    @endif
-                    @if($invoice->due_date)
-                        <strong>Due Date:</strong> {{ $invoice->due_date->format('M d, Y') }}<br>
-                    @endif
-                    <br>
-                    <span class="status-badge status-{{ $invoice->status }}">{{ strtoupper($invoice->status) }}</span>
-                </div>
-            </div>
-        </div>
-        
-        <!-- Billing Information -->
-        <div class="billing-section">
-            <div class="bill-from">
-                <div class="section-title">From</div>
-                <div class="bill-details">
-                    <strong>{{ $company['name'] }}</strong>
-                    {{ $company['address'] }}<br>
-                    {{ $company['city'] }}, {{ $company['state'] }} {{ $company['postal_code'] }}<br>
-                    {{ $company['country'] }}
-                </div>
-            </div>
-            <div class="bill-to">
-                <div class="section-title">Bill To</div>
-                <div class="bill-details">
-                    <strong>{{ $customer['name'] }}</strong>
-                    {{ $customer['email'] }}<br>
-                    @if(!empty($customer['phone']))
-                        {{ $customer['phone'] }}<br>
-                    @endif
-                    @if(!empty($customer['address']))
-                        {{ $customer['address'] }}<br>
-                        @if(!empty($customer['city']))
-                            {{ $customer['city'] }}, {{ $customer['state'] }} {{ $customer['postal_code'] }}<br>
+            </td>
+            <td style="width: 50%; padding-left: 10px;">
+                @if($invoice->terms || $invoice->notes)
+                    <div class="box">
+                        @if($invoice->terms)
+                            <div class="box-title">Terms</div>
+                            <div class="small">{{ $invoice->terms }}</div>
                         @endif
-                        {{ $customer['country'] }}
-                    @endif
-                </div>
-            </div>
-        </div>
-        
-        <!-- Line Items -->
+                        @if($invoice->notes)
+                            <div class="box-title" style="margin-top: 6px;">Notes</div>
+                            <div class="small">{{ $invoice->notes }}</div>
+                        @endif
+                    </div>
+                @endif
+            </td>
+        </tr>
+    </table>
+</div>
+
+<div class="footer">
+    <div class="brass"></div>
+    <div class="footer-inner">
         <table>
-            <thead>
-                <tr>
-                    <th>Description</th>
-                    <th class="text-center">Quantity</th>
-                    <th class="text-right">Unit Price</th>
-                    <th class="text-right">Amount</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach($lineItems as $item)
-                <tr>
-                    <td>{{ $item['description'] }}</td>
-                    <td class="text-center">{{ $item['quantity'] }}</td>
-                    <td class="text-right">{{ $invoice->currency }} {{ number_format($item['unit_price'], 2) }}</td>
-                    <td class="text-right">{{ $invoice->currency }} {{ number_format($item['amount'], 2) }}</td>
-                </tr>
-                @endforeach
-            </tbody>
+            <tr>
+                <td style="width: 70%;">
+                    @if(!empty($c['footer_note']))
+                        <div class="footer-note">{{ $c['footer_note'] }}</div>
+                    @endif
+                    {{ $c['name'] ?? config('app.name') }}@if(!empty($c['reg_no'])) ({{ $c['reg_no'] }})@endif.
+                    This is a computer-generated invoice; no signature is required.
+                </td>
+                <td style="width: 30%; text-align: right;">
+                    {{ $invoice->invoice_number }}
+                </td>
+            </tr>
         </table>
-        
-        <!-- Totals -->
-        <div class="totals-section">
-            <div class="totals-table">
-                <div class="totals-row">
-                    <div class="totals-label">Subtotal:</div>
-                    <div class="totals-value">{{ $invoice->currency }} {{ number_format($invoice->subtotal, 2) }}</div>
-                </div>
-                
-                @if($invoice->tax_amount > 0)
-                <div class="totals-row">
-                    <div class="totals-label">Tax ({{ number_format($invoice->tax_rate, 2) }}%):</div>
-                    <div class="totals-value">{{ $invoice->currency }} {{ number_format($invoice->tax_amount, 2) }}</div>
-                </div>
-                @endif
-                
-                @if($invoice->discount_amount > 0)
-                <div class="totals-row">
-                    <div class="totals-label">Discount:</div>
-                    <div class="totals-value">-{{ $invoice->currency }} {{ number_format($invoice->discount_amount, 2) }}</div>
-                </div>
-                @endif
-                
-                <div class="totals-row total-amount">
-                    <div class="totals-label">TOTAL AMOUNT:</div>
-                    <div class="totals-value">{{ $invoice->currency }} {{ number_format($invoice->total_amount, 2) }}</div>
-                </div>
-            </div>
-        </div>
-        
-        <!-- Payment Information -->
-        @if($invoice->status === 'paid' && $invoice->paid_at)
-        <div class="payment-info">
-            <div class="payment-info-title">✓ Payment Received</div>
-            <div class="payment-info-content">
-                This invoice was paid on {{ $invoice->paid_at->format('M d, Y \a\t g:i A') }}<br>
-                @if(!empty($invoice->metadata['payment_method']))
-                    Payment Method: {{ ucfirst($invoice->metadata['payment_method']) }}<br>
-                @endif
-                @if(!empty($invoice->metadata['transaction_id']))
-                    Transaction ID: {{ $invoice->metadata['transaction_id'] }}
-                @endif
-            </div>
-        </div>
-        @endif
-        
-        <!-- Terms & Notes -->
-        @if($invoice->terms || $invoice->notes)
-        <div class="notes">
-            @if($invoice->terms)
-                <div class="notes-title">Terms & Conditions</div>
-                <div class="notes-content">{{ $invoice->terms }}</div>
-            @endif
-            
-            @if($invoice->notes)
-                <div class="notes-title" style="margin-top: 15px;">Notes</div>
-                <div class="notes-content">{{ $invoice->notes }}</div>
-            @endif
-        </div>
-        @endif
-        
-        <!-- Footer -->
-        <div class="footer">
-            <p>Thank you for your business!</p>
-            <p style="margin-top: 10px;">
-                This invoice was generated automatically on {{ now()->format('M d, Y \a\t g:i A') }}
-                @if($invoice->version > 1)
-                    | Version {{ $invoice->version }}
-                @endif
-            </p>
-        </div>
     </div>
+</div>
 </body>
 </html>

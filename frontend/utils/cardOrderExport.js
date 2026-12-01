@@ -56,7 +56,8 @@ export function cardRow(card, profileUrl) {
     cols: {
       'NFC card ID': card.nfc_card_id || '',
       'Card number': card.card_number || '',
-      'Profile URL (encode)': profileUrl(card),
+      // Written to the chip: ?src=nfc lets the profile count the visit as a tap.
+      'Profile URL (encode)': withSource(profileUrl(card), 'nfc'),
       Status: STATUS_LABELS[card.status] || card.status || '',
       'Card owner': card.card_owner || '',
       'Account email': card.user?.email || '',
@@ -110,7 +111,7 @@ export async function exportExcel(rows) {
   const enc = rows.map((r, i) => ({
     No: i + 1,
     'NFC card ID': r.cols['NFC card ID'],
-    'URL to write': r.url,
+    'URL to write': withSource(r.url, 'nfc'),
     'Name on card': r.cols['Name on card'] || r.cols['Card owner'],
     Done: '',
   }));
@@ -125,7 +126,7 @@ export async function exportExcel(rows) {
 const PRINT_PX_PER_MM = 24; // ≈ 600 dpi
 const PROOF_PX_PER_MM = 10;
 
-async function faceCanvas(design, side, pxPerMm, loadImg) {
+async function faceCanvas(design, side, pxPerMm, loadImg, profileUrl = "") {
   if (!design) return null;
   const size = cardSizeOf(design);
   const url = side === 'back' ? design.back_image_url : design.front_image_url;
@@ -136,8 +137,16 @@ async function faceCanvas(design, side, pxPerMm, loadImg) {
   const layout = side === 'back' ? design.back_layout : design.front_layout;
   const hasLayout = Array.isArray(parse(layout)) && parse(layout).length;
   if (!url && !hasLayout) return null;
-  return renderCardFace({ background: url, layout: parse(layout), data: design.data || {}, size, pxPerMm, loadImg });
+  // A profile QR on the card encodes this card's own public profile (?src=qr counts scans).
+  const data = { ...(design.data || {}), profile_url: profileUrl ? withQrSource(profileUrl) : "" };
+  return renderCardFace({ background: url, layout: parse(layout), data, size, pxPerMm, loadImg });
 }
+
+function withSource(url, src) {
+  if (!url) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}src=${src}`;
+}
+const withQrSource = (url) => withSource(url, "qr");
 
 function truncate(doc, text, maxW) {
   let t = String(text ?? '');
@@ -221,7 +230,7 @@ async function printPages(doc, rows, loadImg, onProgress) {
     if (!r.design) continue;
     const size = cardSizeOf(r.design);
     for (const side of ['front', 'back']) {
-      const canvas = await faceCanvas(r.design, side, PRINT_PX_PER_MM, loadImg);
+      const canvas = await faceCanvas(r.design, side, PRINT_PX_PER_MM, loadImg, r.url);
       if (!canvas) continue;
       doc.addPage([size.w, size.h], 'landscape');
       doc.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, size.w, size.h, undefined, 'FAST');
@@ -258,7 +267,7 @@ async function proofPages(doc, rows, loadImg, onProgress) {
     const top = y + 7;
     let x = left;
     for (const side of ['front', 'back']) {
-      const canvas = await faceCanvas(r.design, side, PROOF_PX_PER_MM, loadImg);
+      const canvas = await faceCanvas(r.design, side, PROOF_PX_PER_MM, loadImg, r.url);
       doc.setDrawColor(215, 207, 191);
       if (canvas) doc.addImage(canvas.toDataURL('image/jpeg', 0.9), 'JPEG', x, top, faceW, faceH, undefined, 'FAST');
       else {

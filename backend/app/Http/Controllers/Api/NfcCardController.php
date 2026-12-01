@@ -1347,6 +1347,19 @@ class NfcCardController extends Controller
      *  - click_tracking (admin click_tracking toggle for the plan AND owner
      *                    "Enable Click Analytics", default on)
      */
+    /** Personal biography character limits per plan (null = no limit). */
+    public const BIO_LIMITS = [
+        'basic' => 1000,
+        'premium' => 1000,
+    ];
+
+    public static function bioLimitForPlan(NfcCard $nfcCard): ?int
+    {
+        $plan = strtolower($nfcCard->subscription_plan ?: ($nfcCard->user->subscription_plan ?? 'free'));
+
+        return self::BIO_LIMITS[$plan] ?? null;
+    }
+
     public static function linkSettings(NfcCard $nfcCard, LandingPage $landingPage): array
     {
         $plan = strtolower($nfcCard->subscription_plan ?: ($nfcCard->user->subscription_plan ?? 'free'));
@@ -1536,6 +1549,35 @@ class NfcCardController extends Controller
             'links.*.is_active' => 'nullable|boolean',
             'links.*.order' => 'nullable|integer',
         ]);
+
+        $validator->after(function ($v) use ($request, $nfcCard) {
+            // Phone and WhatsApp numbers must be real numbers: free text here
+            // produced dead tel: and wa.me links on the public profile.
+            foreach ([
+                'phone' => 'Phone number',
+                'phone_number' => 'Phone number',
+                'whatsapp_number' => 'WhatsApp number',
+                'company_whatsapp' => 'WhatsApp number',
+            ] as $field => $label) {
+                $value = $request->input($field);
+                if ($value === null || trim((string) $value) === '') {
+                    continue;
+                }
+                if (!\App\Support\PhoneNumber::isPlausible($value)) {
+                    $v->errors()->add($field, "{$label} can contain only digits, spaces, dashes and a leading +, and must have 7–15 digits.");
+                } elseif (str_contains($field, 'whatsapp') && !\App\Support\PhoneNumber::toWhatsAppDigits($value)) {
+                    $v->errors()->add($field, 'Enter the WhatsApp number with its country code, e.g. +60 12-345 6789.');
+                }
+            }
+
+            // Personal biography limit for the card's plan. A biography saved
+            // before the limit existed is kept as-is until it is edited.
+            $limit = self::bioLimitForPlan($nfcCard);
+            $bio = (string) $request->input('bio', '');
+            if ($limit && mb_strlen($bio) > $limit && $bio !== (string) ($nfcCard->landingPage?->bio ?? '')) {
+                $v->errors()->add('bio', 'Your biography can be up to ' . number_format($limit) . ' characters (currently ' . number_format(mb_strlen($bio)) . ').');
+            }
+        });
 
         if ($validator->fails()) {
             \Log::error('Landing page validation failed', [

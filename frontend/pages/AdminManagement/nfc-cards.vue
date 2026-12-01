@@ -181,6 +181,10 @@
           <button type="button" class="admin-btn admin-btn--ghost admin-btn--sm" @click="clearExportSelection">
             Clear
           </button>
+          <button type="button" class="admin-btn admin-btn--outline admin-btn--sm" :disabled="printingCards" @click="printCards(exportSelected)">
+            <Icon name="heroicons:printer" class="h-4 w-4" />
+            Print selected
+          </button>
           <button type="button" class="admin-btn admin-btn--primary admin-btn--sm" @click="openExport">
             <Icon name="heroicons:arrow-down-tray" class="h-4 w-4" />
             Export selected
@@ -320,7 +324,7 @@
 
               <td>
                 <div class="text-body font-semibold text-secondary-900">
-                  ${{ card.purchase_amount }}
+                  RM {{ Number(card.purchase_amount || 0).toFixed(2) }}
                 </div>
                 <div class="text-caption capitalize text-secondary-500">
                   {{
@@ -1040,7 +1044,7 @@
                   </div>
                   <div class="mt-3 flex items-stretch gap-2">
                     <input
-                      :value="getCardPublicProfileUrl(selectedCard, true)"
+                      :value="getCardNfcUrl(selectedCard)"
                       readonly
                       class="admin-field flex-1 font-mono text-caption"
                     />
@@ -1049,7 +1053,7 @@
                       class="admin-btn admin-btn--outline admin-btn--icon shrink-0"
                       title="Copy URL"
                       @click="
-                        copyToClipboard(getCardPublicProfileUrl(selectedCard, true))
+                        copyToClipboard(getCardNfcUrl(selectedCard))
                       "
                     >
                       <Icon name="heroicons:document-duplicate" class="h-4 w-4" />
@@ -1380,6 +1384,15 @@
                     </div>
                   </dl>
                 </div>
+                <div class="md:col-span-2">
+                  <p class="admin-form-section-title">Card, chip &amp; order</p>
+                  <dl class="mt-4 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+                    <div v-for="fact in selectedCardChipFacts" :key="fact.label">
+                      <dt class="text-caption font-medium text-secondary-500">{{ fact.label }}</dt>
+                      <dd class="mt-0.5 break-words text-body text-secondary-900" :class="{ 'font-mono': /UID|Linked order/.test(fact.label) }">{{ fact.value }}</dd>
+                    </div>
+                  </dl>
+                </div>
                 <div>
                   <p class="admin-form-section-title">Purchase details</p>
                   <dl class="mt-4 space-y-3">
@@ -1388,7 +1401,7 @@
                         Purchase amount
                       </dt>
                       <dd class="text-body font-semibold text-secondary-900">
-                        ${{ selectedCard.purchase_amount }}
+                        RM {{ Number(selectedCard.purchase_amount || 0).toFixed(2) }}
                       </dd>
                     </div>
                     <div>
@@ -1504,7 +1517,7 @@
                 </div>
                 <div class="mt-3 flex items-stretch gap-2">
                   <input
-                    :value="getCardPublicProfileUrl(selectedCard, true)"
+                    :value="getCardNfcUrl(selectedCard)"
                     readonly
                     class="admin-field flex-1 font-mono text-caption"
                   />
@@ -1513,7 +1526,7 @@
                     class="admin-btn admin-btn--outline admin-btn--icon shrink-0"
                     title="Copy URL to clipboard"
                     @click="
-                      copyToClipboard(getCardPublicProfileUrl(selectedCard, true))
+                      copyToClipboard(getCardNfcUrl(selectedCard))
                     "
                   >
                     <Icon name="heroicons:document-duplicate" class="h-4 w-4" />
@@ -1539,10 +1552,19 @@
             <div class="admin-dialog-foot">
               <button
                 type="button"
-                class="admin-btn admin-btn--outline"
+                class="admin-btn admin-btn--ghost"
                 @click="showCardModal = false"
               >
                 Close
+              </button>
+              <button
+                type="button"
+                class="admin-btn admin-btn--primary"
+                :disabled="printingCards"
+                @click="printCards([selectedCard])"
+              >
+                <Icon name="heroicons:printer" class="h-4 w-4" />
+                {{ printingCards ? "Preparing…" : "Print" }}
               </button>
             </div>
           </div>
@@ -1663,6 +1685,8 @@
 </template>
 
 <script setup>
+import { cardFacts, printCardRecords } from "~/utils/nfcCardPrint";
+
 definePageMeta({
   layout: "admin-management",
   middleware: "admin",
@@ -2098,6 +2122,31 @@ const changeItemsPerPage = () => {
 };
 
 // View card details
+// Card / chip / order facts not covered by the other dialog sections.
+const CHIP_FACT_LABELS = ["Card UID (chip)", "Card type", "Design", "Linked order", "Chip assigned", "Activated"];
+const selectedCardChipFacts = computed(() =>
+  cardFacts(selectedCard.value, { statusLabel: getCardStatusLabel }).filter((f) => CHIP_FACT_LABELS.includes(f.label))
+);
+
+// Print one card (View dialog) or every ticked card on A4.
+const printingCards = ref(false);
+const printCards = async (cards) => {
+  const list = (cards || []).filter(Boolean);
+  if (!list.length) return;
+  printingCards.value = true;
+  try {
+    await printCardRecords(list, {
+      profileUrl: (card) => getCardPublicProfileUrl(card, true),
+      statusLabel: getCardStatusLabel,
+    });
+  } catch (error) {
+    console.error("Print failed", error);
+    $toast.error("The print preview could not be opened");
+  } finally {
+    printingCards.value = false;
+  }
+};
+
 const viewCard = (card) => {
   selectedCard.value = card;
   showCardModal.value = true;
@@ -2421,6 +2470,13 @@ const getCardPublicProfileUrl = (card, absolute = false) => {
     return `${window.location.origin}${relative}`;
   }
   return relative;
+};
+
+// URL to write onto the NFC chip. ?src=nfc lets the profile page count the
+// visit as an NFC tap (the marker is removed from the address bar on arrival).
+const getCardNfcUrl = (card) => {
+  const url = getCardPublicProfileUrl(card, true);
+  return url ? `${url}${url.includes("?") ? "&" : "?"}src=nfc` : "";
 };
 
 const copyToClipboard = async (text) => {

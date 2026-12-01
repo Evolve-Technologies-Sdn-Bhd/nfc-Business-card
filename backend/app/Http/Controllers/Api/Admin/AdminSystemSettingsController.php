@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\Admin;
 
+use App\Models\SystemSetting;
 use App\Http\Controllers\Controller;
 use App\Services\FileUploadService;
 use Illuminate\Http\Request;
@@ -103,8 +104,8 @@ class AdminSystemSettingsController extends Controller
                 'system_favicon_url' => '',
             ];
 
-            $saved = Cache::get($this->cachePrefix . 'general', []);
-            $brand = Cache::get($this->cachePrefix . 'brand', []);
+            $saved = SystemSetting::getGroup('general');
+            $brand = SystemSetting::getGroup('brand');
             $data = array_merge($defaults, $saved, $brand);
 
             // Correct brand asset URLs for current request context
@@ -156,7 +157,7 @@ class AdminSystemSettingsController extends Controller
 
         try {
             $data = $validator->validated();
-            Cache::forever($this->cachePrefix . 'general', $data);
+            SystemSetting::putGroup('general', $data, auth()->id());
 
             return response()->json([
                 'success' => true,
@@ -173,62 +174,114 @@ class AdminSystemSettingsController extends Controller
     }
 
     /**
-     * Get payment system settings
+     * Payment configuration.
+     *
+     * Returns the admin-editable, non-secret options that checkout honours
+     * plus a read-only, masked view of the gateway credentials, which live in
+     * the environment (.env) and are never stored or returned in full.
      */
-    public function getPaymentSettings()
+    public function getPaymentSettings(\App\Services\PaymentSettings $paymentSettings)
     {
-        try {
-            $defaults = [
-                'fiuu_merchant_id' => '',
-                'fiuu_verify_key' => '',
-                'fiuu_secret_key' => '',
-                'fiuu_enabled' => true,
-                'fiuu_environment' => 'sandbox',
-                'bank_name' => '',
-                'bank_account_name' => '',
-                'bank_account_number' => '',
-                'bank_transfer_enabled' => true,
-                'ewallet_tng' => true,
-                'ewallet_grabpay' => true,
-                'ewallet_shopeepay' => true,
-                'ewallet_duitnow' => true,
-            ];
+        return response()->json([
+            'success' => true,
+            'data' => $paymentSettings->all(),
+            'gateway' => $paymentSettings->gatewayStatus(),
+            'available_methods' => [
+                'card' => $paymentSettings->isRailEnabled('card'),
+                'fpx' => $paymentSettings->isRailEnabled('fpx'),
+                'duitnow' => $paymentSettings->isRailEnabled('duitnow'),
+                'ewallet' => $paymentSettings->isRailEnabled('ewallet'),
+                'manual_bank' => $paymentSettings->isRailEnabled('manual_bank'),
+            ],
+        ]);
+    }
 
-            $saved = Cache::get($this->cachePrefix . 'payment', []);
-            $data = array_merge($defaults, $saved);
+    public function savePaymentSettings(Request $request, \App\Services\PaymentSettings $paymentSettings)
+    {
+        $validator = Validator::make($request->all(), [
+            'online_payment_enabled' => 'required|boolean',
+            'bank_transfer_enabled' => 'required|boolean',
+            'bank_name' => 'nullable|string|max:100',
+            'bank_account_name' => 'nullable|string|max:150',
+            'bank_account_number' => ['nullable', 'string', 'max:40', 'regex:/^[0-9\- ]*$/'],
+            'bank_swift' => ['nullable', 'string', 'max:11', 'regex:/^[A-Za-z0-9]*$/'],
+            'ewallet_tng' => 'required|boolean',
+            'ewallet_grabpay' => 'required|boolean',
+            'ewallet_boost' => 'required|boolean',
+            'ewallet_shopeepay' => 'required|boolean',
+            'payment_instructions' => 'nullable|string|max:1000',
+        ], [
+            'bank_account_number.regex' => 'Account number may contain digits, spaces and dashes only.',
+            'bank_swift.regex' => 'SWIFT code may contain letters and digits only.',
+        ]);
 
-            return response()->json([
-                'success' => true,
-                'data' => $data,
-            ]);
-        } catch (\Exception $e) {
-            Log::error('Failed to get payment settings: ' . $e->getMessage());
+        $validator->after(function ($v) use ($request) {
+            if (trim((string) $request->bank_account_number) !== '') {
+                if (trim((string) $request->bank_name) === '' || trim((string) $request->bank_account_name) === '') {
+                    $v->errors()->add('bank_name', 'Bank name and account holder are required with an account number.');
+                }
+            }
+        });
+
+        if ($validator->fails()) {
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to load settings',
-            ], 500);
+                'message' => 'Validation failed',
+                'errors' => $validator->errors(),
+            ], 422);
         }
+
+        $before = $paymentSettings->all();
+        $data = array_merge(\App\Services\PaymentSettings::defaults(), $validator->validated());
+        foreach (['online_payment_enabled', 'bank_transfer_enabled', 'ewallet_tng', 'ewallet_grabpay', 'ewallet_boost', 'ewallet_shopeepay'] as $flag) {
+            $data[$flag] = $request->boolean($flag);
+        }
+        foreach (['bank_name', 'bank_account_name', 'bank_account_number', 'bank_swift', 'payment_instructions'] as $text) {
+            $data[$text] = trim((string) ($data[$text] ?? ''));
+        }
+        $data['bank_swift'] = strtoupper($data['bank_swift']);
+
+        // putGroup replaces the whole group, which also drops any gateway
+        // secrets an older version of this page stored.
+        SystemSetting::putGroup('payment', $data, auth()->id());
+
+        $this->auditSettingsChange('payment', $before, $data);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Payment settings saved. Checkout uses them immediately.',
+            'data' => $data,
+            'gateway' => $paymentSettings->gatewayStatus(),
+        ]);
     }
 
     /**
-     * Save payment system settings
+     * Invoice letterhead settings (company contact lines, footer, bank block).
+     * Company name, address, registration and tax numbers come from General.
      */
-    public function savePaymentSettings(Request $request)
+    public function getInvoiceSettings(\App\Services\InvoiceService $invoiceService)
+    {
+        $letterhead = $invoiceService->getCompanyDetails();
+        $letterhead['has_logo'] = !empty($letterhead['logo_data_uri']);
+        unset($letterhead['logo_data_uri']);
+
+        return response()->json([
+            'success' => true,
+            'data' => SystemSetting::getGroup('invoice', \App\Services\InvoiceService::brandingDefaults()),
+            'letterhead' => $letterhead,
+        ]);
+    }
+
+    public function saveInvoiceSettings(Request $request)
     {
         $validator = Validator::make($request->all(), [
-            'fiuu_merchant_id' => 'nullable|string|max:100',
-            'fiuu_verify_key' => 'nullable|string|max:255',
-            'fiuu_secret_key' => 'nullable|string|max:255',
-            'fiuu_enabled' => 'nullable|boolean',
-            'fiuu_environment' => 'nullable|string|in:sandbox,production',
-            'bank_name' => 'nullable|string|max:255',
-            'bank_account_name' => 'nullable|string|max:255',
-            'bank_account_number' => 'nullable|string|max:100',
-            'bank_transfer_enabled' => 'nullable|boolean',
-            'ewallet_tng' => 'nullable|boolean',
-            'ewallet_grabpay' => 'nullable|boolean',
-            'ewallet_shopeepay' => 'nullable|boolean',
-            'ewallet_duitnow' => 'nullable|boolean',
+            'company_phone' => 'nullable|string|max:50',
+            'company_email' => 'nullable|email|max:150',
+            'company_website' => 'nullable|url|max:200',
+            'footer_note' => 'nullable|string|max:300',
+            'payment_notes' => 'nullable|string|max:600',
+            'terms' => 'nullable|string|max:600',
+            'show_bank_details' => 'required|boolean',
         ]);
 
         if ($validator->fails()) {
@@ -239,30 +292,77 @@ class AdminSystemSettingsController extends Controller
             ], 422);
         }
 
+        $before = SystemSetting::getGroup('invoice', \App\Services\InvoiceService::brandingDefaults());
+        $data = array_merge(\App\Services\InvoiceService::brandingDefaults(), $validator->validated());
+        $data['show_bank_details'] = $request->boolean('show_bank_details');
+        foreach (['company_phone', 'company_email', 'company_website', 'footer_note', 'payment_notes', 'terms'] as $key) {
+            $data[$key] = trim((string) ($data[$key] ?? ''));
+        }
+
+        SystemSetting::putGroup('invoice', $data, auth()->id());
+        $this->auditSettingsChange('invoice', $before, $data);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Invoice settings saved. They apply to invoices issued from now on.',
+            'data' => $data,
+        ]);
+    }
+
+    /**
+     * Sample PDF rendered from the current settings. Nothing is stored.
+     */
+    public function previewInvoiceBranding(\App\Services\InvoiceService $invoiceService)
+    {
         try {
-            $data = $validator->validated();
-            $data['fiuu_enabled'] = $request->boolean('fiuu_enabled', true);
-            $data['bank_transfer_enabled'] = $request->boolean('bank_transfer_enabled', true);
-            $data['ewallet_tng'] = $request->boolean('ewallet_tng', true);
-            $data['ewallet_grabpay'] = $request->boolean('ewallet_grabpay', true);
-            $data['ewallet_shopeepay'] = $request->boolean('ewallet_shopeepay', true);
-            $data['ewallet_duitnow'] = $request->boolean('ewallet_duitnow', true);
+            return $invoiceService->brandingPreview();
+        } catch (\Throwable $e) {
+            Log::error('Invoice branding preview failed: ' . $e->getMessage());
 
-            Cache::forever($this->cachePrefix . 'payment', $data);
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Payment settings saved successfully',
-                'data' => $data,
-            ]);
-        } catch (\Exception $e) {
-            Log::error('Failed to save payment settings: ' . $e->getMessage());
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to save settings: ' . $e->getMessage(),
+                'message' => 'The preview could not be generated.',
             ], 500);
         }
     }
+
+    /**
+     * Record a settings change in the admin audit log (account numbers masked).
+     */
+    private function auditSettingsChange(string $group, array $before, array $after): void
+    {
+        $user = auth()->user();
+        if (!$user) {
+            return;
+        }
+
+        $mask = function (array $values) {
+            if (isset($values['bank_account_number'])) {
+                $values['bank_account_number'] = \App\Services\PaymentSettings::mask((string) $values['bank_account_number']);
+            }
+
+            return $values;
+        };
+
+        $old = $mask($before);
+        $new = $mask($after);
+        $changed = array_keys(array_filter($new, fn ($value, $key) => ($old[$key] ?? null) !== $value, ARRAY_FILTER_USE_BOTH));
+        if (empty($changed)) {
+            return;
+        }
+
+        try {
+            \App\Models\ActivityLog::logActivity($user, 'system_settings_updated', 'Updated ' . $group . ' settings: ' . implode(', ', $changed), [
+                'entity_type' => 'system_settings',
+                'old_values' => array_intersect_key($old, array_flip($changed)),
+                'new_values' => array_intersect_key($new, array_flip($changed)),
+                'metadata' => ['group' => $group],
+            ]);
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
 
     /**
      * Get email system settings
@@ -281,7 +381,7 @@ class AdminSystemSettingsController extends Controller
                 'from_email' => env('MAIL_FROM_ADDRESS', 'no-reply@nfcgo.com'),
             ];
 
-            $saved = Cache::get($this->cachePrefix . 'email', []);
+            $saved = SystemSetting::getGroup('email');
             $data = array_merge($defaults, $saved);
 
             // Don't return actual password in full, just a placeholder if it exists
@@ -327,7 +427,7 @@ class AdminSystemSettingsController extends Controller
         }
 
         try {
-            $existing = Cache::get($this->cachePrefix . 'email', []);
+            $existing = SystemSetting::getGroup('email');
             $data = $validator->validated();
 
             // Handle password masking - if it's ********, use existing stored password
@@ -343,7 +443,7 @@ class AdminSystemSettingsController extends Controller
                 $data['smtp_password_raw'] = $data['smtp_password'];
             }
 
-            Cache::forever($this->cachePrefix . 'email', $data);
+            SystemSetting::putGroup('email', $data, auth()->id());
 
             return response()->json([
                 'success' => true,
@@ -378,7 +478,7 @@ class AdminSystemSettingsController extends Controller
 
         try {
             $to = $validator->validated()['to'];
-            $emailSettings = Cache::get($this->cachePrefix . 'email', []);
+            $emailSettings = SystemSetting::getGroup('email');
             $fromName = $emailSettings['from_name'] ?? env('MAIL_FROM_NAME', 'NFCGo');
             $fromEmail = $emailSettings['from_email'] ?? env('MAIL_FROM_ADDRESS', 'no-reply@nfcgo.com');
 
@@ -573,7 +673,7 @@ class AdminSystemSettingsController extends Controller
             $url = $this->correctAssetUrl($url);
 
             // Remove old logo if exists
-            $brand = Cache::get($this->cachePrefix . 'brand', []);
+            $brand = SystemSetting::getGroup('brand');
             if (!empty($brand['system_logo_path']) && $brand['system_logo_path'] !== $path) {
                 try {
                     $this->fileUploadService->deleteFile($brand['system_logo_path']);
@@ -585,14 +685,14 @@ class AdminSystemSettingsController extends Controller
             $brand['system_logo_url'] = $url;
             $brand['system_logo_public_url'] = $publicFallbackUrl;
             $brand['system_logo_path'] = $path;
-            Cache::forever($this->cachePrefix . 'brand', $brand);
+            SystemSetting::putGroup('brand', $brand, auth()->id());
 
             // Immediately evict framework-level caches that may contain
             // stale config / settings snapshots (route, config, view cache
             // all live under bootstrap/cache on Laravel 12 — harmless if
             // missing on dev, critical when page cache was warmed pre-upload).
             try {
-                Cache::forget($this->cachePrefix . 'general');
+                // General settings live in system_settings now; forgetting them here used to erase company details.
             } catch (\Throwable $e) {
                 // ignore — cache driver unavailable
             }
@@ -642,7 +742,7 @@ class AdminSystemSettingsController extends Controller
         @ini_set('display_startup_errors', '0');
 
         try {
-            $brand = Cache::get($this->cachePrefix . 'brand', []);
+            $brand = SystemSetting::getGroup('brand');
 
             if (!empty($brand['system_logo_path'])) {
                 try {
@@ -655,10 +755,10 @@ class AdminSystemSettingsController extends Controller
             unset($brand['system_logo_url']);
             unset($brand['system_logo_public_url']);
             unset($brand['system_logo_path']);
-            Cache::forever($this->cachePrefix . 'brand', $brand);
+            SystemSetting::putGroup('brand', $brand, auth()->id());
 
             try {
-                Cache::forget($this->cachePrefix . 'general');
+                // General settings live in system_settings now; forgetting them here used to erase company details.
             } catch (\Throwable $e) {
                 // ignore — cache driver unavailable
             }
@@ -815,7 +915,7 @@ class AdminSystemSettingsController extends Controller
             $url = $this->correctAssetUrl($url);
 
             // Remove old favicon if exists
-            $brand = Cache::get($this->cachePrefix . 'brand', []);
+            $brand = SystemSetting::getGroup('brand');
             if (!empty($brand['system_favicon_path']) && $brand['system_favicon_path'] !== $path) {
                 try {
                     $this->fileUploadService->deleteFile($brand['system_favicon_path']);
@@ -826,10 +926,10 @@ class AdminSystemSettingsController extends Controller
             $brand['system_favicon_url'] = $url;
             $brand['system_favicon_public_url'] = $publicFallbackUrl;
             $brand['system_favicon_path'] = $path;
-            Cache::forever($this->cachePrefix . 'brand', $brand);
+            SystemSetting::putGroup('brand', $brand, auth()->id());
 
             try {
-                Cache::forget($this->cachePrefix . 'general');
+                // General settings live in system_settings now; forgetting them here used to erase company details.
             } catch (\Throwable) {
             }
 
@@ -878,7 +978,7 @@ class AdminSystemSettingsController extends Controller
         @ini_set('display_startup_errors', '0');
 
         try {
-            $brand = Cache::get($this->cachePrefix . 'brand', []);
+            $brand = SystemSetting::getGroup('brand');
 
             if (!empty($brand['system_favicon_path'])) {
                 $this->fileUploadService->deleteFile($brand['system_favicon_path']);
@@ -887,7 +987,7 @@ class AdminSystemSettingsController extends Controller
             unset($brand['system_favicon_url']);
             unset($brand['system_favicon_public_url']);
             unset($brand['system_favicon_path']);
-            Cache::forever($this->cachePrefix . 'brand', $brand);
+            SystemSetting::putGroup('brand', $brand, auth()->id());
 
             if (ob_get_level() > 0) {
                 @ob_end_clean();
@@ -914,7 +1014,7 @@ class AdminSystemSettingsController extends Controller
     public function getAppearanceSettings()
     {
         try {
-            $saved = Cache::get($this->cachePrefix . 'appearance', []);
+            $saved = SystemSetting::getGroup('appearance');
             $theme = $saved['system_theme'] ?? $this->defaultTheme;
 
             if (!in_array($theme, $this->allowedThemes, true)) {
@@ -955,9 +1055,9 @@ class AdminSystemSettingsController extends Controller
         }
 
         try {
-            $appearance = Cache::get($this->cachePrefix . 'appearance', []);
+            $appearance = SystemSetting::getGroup('appearance');
             $appearance['system_theme'] = $validator->validated()['system_theme'];
-            Cache::forever($this->cachePrefix . 'appearance', $appearance);
+            SystemSetting::putGroup('appearance', $appearance, auth()->id());
 
             return response()->json([
                 'success' => true,
@@ -1086,9 +1186,9 @@ class AdminSystemSettingsController extends Controller
                 'system_favicon_url' => '',
                 'system_theme' => $this->defaultTheme,
             ];
-            $general = Cache::get($this->cachePrefix . 'general', []);
-            $brand = Cache::get($this->cachePrefix . 'brand', []);
-            $appearance = Cache::get($this->cachePrefix . 'appearance', []);
+            $general = SystemSetting::getGroup('general');
+            $brand = SystemSetting::getGroup('brand');
+            $appearance = SystemSetting::getGroup('appearance');
             $data = array_merge($defaults, array_intersect_key($general, ['app_name' => true]), $brand, $appearance);
 
             // Never leak an invalid/stale theme key to the client.

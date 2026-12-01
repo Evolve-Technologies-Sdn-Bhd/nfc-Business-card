@@ -57,7 +57,11 @@
           <!-- Template layout from the card designer -->
           <span v-if="frontLayout" class="preview-layout">
             <template v-for="(el, i) in frontLayout" :key="'f' + i">
-              <span v-if="el.type === 'image'" class="preview-el" :style="boxStyle(el)">
+              <!-- Profile QR: the real card gets a QR for the customer's own profile once it exists. -->
+              <span v-if="el.type === 'qr'" class="preview-el" :style="boxStyle(el)">
+                <img v-if="el.field === PROFILE_QR_FIELD" :src="qrImageUrl(qrValueFor(el, {}), { fg: el.qrColor, bg: el.qrBg, size: 300 })" alt="" class="h-full w-full" />
+              </span>
+              <span v-else-if="el.type === 'image'" class="preview-el" :style="boxStyle(el)">
                 <img v-if="logoSrc" :src="logoSrc" alt="" class="h-full w-full" :style="{ objectFit: el.fit, opacity: el.opacity }" />
               </span>
               <span
@@ -107,7 +111,11 @@
 
           <span v-if="backLayout" class="preview-layout">
             <template v-for="(el, i) in backLayout" :key="'b' + i">
-              <span v-if="el.type === 'image'" class="preview-el" :style="boxStyle(el)">
+              <!-- Profile QR: the real card gets a QR for the customer's own profile once it exists. -->
+              <span v-if="el.type === 'qr'" class="preview-el" :style="boxStyle(el)">
+                <img v-if="el.field === PROFILE_QR_FIELD" :src="qrImageUrl(qrValueFor(el, {}), { fg: el.qrColor, bg: el.qrBg, size: 300 })" alt="" class="h-full w-full" />
+              </span>
+              <span v-else-if="el.type === 'image'" class="preview-el" :style="boxStyle(el)">
                 <img v-if="logoSrc" :src="logoSrc" alt="" class="h-full w-full" :style="{ objectFit: el.fit, opacity: el.opacity }" />
               </span>
               <span
@@ -164,7 +172,7 @@
 </template>
 
 <script setup>
-import { textBoxCss, ensureCardFonts } from "~/utils/cardDesign";
+import { textBoxCss, ensureCardFonts, qrImageUrl, qrValueFor, PROFILE_QR_FIELD } from "~/utils/cardDesign";
 import { SAMPLE_LOGO_URL } from "~/utils/cardSampleData";
 import { computed, ref, watch } from "vue";
 

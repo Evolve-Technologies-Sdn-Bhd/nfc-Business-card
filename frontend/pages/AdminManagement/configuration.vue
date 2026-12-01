@@ -700,242 +700,235 @@
     </div>
 
     <!-- ================= PAYMENT SETTINGS TAB ================= -->
+    <!-- Gateway credentials are read from the server environment (.env) and are
+         shown here read-only. Everything editable below is used by checkout
+         immediately. -->
     <div v-show="activeMainTab === 'payment'">
       <form class="space-y-6" @submit.prevent="savePaymentSettings">
-        <!-- Fiuu Payment Gateway -->
         <AdminSectionCard
-          title="Fiuu payment gateway"
-          subtitle="Card payments via Fiuu (formerly Razer Merchant Services)."
+          title="Payment gateway"
+          subtitle="Fiuu credentials are managed on the server, not in this panel."
         >
           <div class="admin-form-section">
-            <p class="admin-form-section-title">API credentials</p>
-            <p class="admin-form-section-desc">
-              Keys issued to your Fiuu merchant account.
+            <div class="flex flex-wrap items-center gap-2">
+              <AdminStatusBadge
+                :status="paymentGateway.configured ? 'active' : 'inactive'"
+                :label="paymentGateway.configured ? 'Connected' : 'Not configured'"
+                :tone="paymentGateway.configured ? 'success' : 'danger'"
+              />
+              <AdminStatusBadge
+                v-if="paymentGateway.environment"
+                :status="paymentGateway.environment"
+                :label="paymentGateway.environment === 'production' ? 'Live' : 'Sandbox'"
+                :tone="paymentGateway.environment === 'production' ? 'success' : 'warning'"
+              />
+            </div>
+            <dl class="mt-4 grid grid-cols-1 gap-3 text-body-sm sm:grid-cols-3">
+              <div class="rounded-lg border border-secondary-200 bg-secondary-50 p-3">
+                <dt class="text-caption uppercase tracking-wide text-secondary-500">Merchant ID</dt>
+                <dd class="mt-1 font-mono text-secondary-900">{{ paymentGateway.merchant_id_masked || 'Not set' }}</dd>
+              </div>
+              <div class="rounded-lg border border-secondary-200 bg-secondary-50 p-3">
+                <dt class="text-caption uppercase tracking-wide text-secondary-500">Verify key</dt>
+                <dd class="mt-1 text-secondary-900">{{ paymentGateway.verify_key_set ? 'Set' : 'Not set' }}</dd>
+              </div>
+              <div class="rounded-lg border border-secondary-200 bg-secondary-50 p-3">
+                <dt class="text-caption uppercase tracking-wide text-secondary-500">Secret key</dt>
+                <dd class="mt-1 text-secondary-900">{{ paymentGateway.secret_key_set ? 'Set' : 'Not set' }}</dd>
+              </div>
+            </dl>
+            <p class="mt-3 text-caption text-secondary-500">
+              To change credentials or switch between sandbox and live, update
+              <code>{{ (paymentGateway.env_keys || []).join(', ') }}</code> in the server's
+              <code>.env</code> and reload the application. Keys are never stored in the database or sent to the browser.
             </p>
-            <div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div>
-                <label class="admin-label">Merchant ID</label>
-                <input
-                  v-model="paymentSettings.fiuu_merchant_id"
-                  type="text"
-                  class="admin-field"
-                  placeholder="MXXXXXXX"
-                />
-              </div>
-              <div>
-                <label class="admin-label">Verify key</label>
-                <input
-                  v-model="paymentSettings.fiuu_verify_key"
-                  type="text"
-                  class="admin-field"
-                  placeholder="Enter Verify Key"
-                />
-              </div>
-              <div>
-                <label class="admin-label">Secret key</label>
-                <input
-                  v-model="paymentSettings.fiuu_secret_key"
-                  type="password"
-                  class="admin-field"
-                  placeholder="Enter Secret Key"
-                />
-              </div>
-              <div>
-                <label class="admin-label">Environment</label>
-                <select v-model="paymentSettings.fiuu_environment" class="admin-field">
-                  <option value="sandbox">Sandbox (Testing)</option>
-                  <option value="production">Production (Live)</option>
-                </select>
+          </div>
+        </AdminSectionCard>
+
+        <AdminSectionCard
+          title="Payment methods at checkout"
+          subtitle="Switch off a method to hide it from customers. Changes apply immediately."
+        >
+          <div class="space-y-3">
+            <label class="flex items-start justify-between gap-4 rounded-xl border border-secondary-200 p-4">
+              <span class="min-w-0">
+                <span class="block text-body-sm font-semibold text-secondary-900">Online payment</span>
+                <span class="block text-caption text-secondary-500">Card, FPX online banking, DuitNow and e-wallets through Fiuu.</span>
+                <span v-if="!paymentGateway.configured" class="mt-1 block text-caption text-amber-700">
+                  The gateway is not configured on the server, so online payment cannot work until it is.
+                </span>
+              </span>
+              <input v-model="paymentSettings.online_payment_enabled" type="checkbox" class="mt-1 h-5 w-5 shrink-0 rounded border-secondary-300 text-accent-600 focus:ring-accent-500" />
+            </label>
+
+            <div v-if="paymentSettings.online_payment_enabled" class="rounded-xl border border-secondary-200 p-4">
+              <p class="text-body-sm font-semibold text-secondary-900">E-wallets offered</p>
+              <div class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <label
+                  v-for="wallet in walletOptions"
+                  :key="wallet.key"
+                  class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-body-sm transition"
+                  :class="paymentSettings[wallet.key] ? 'border-accent-500 bg-accent-50 text-secondary-900' : 'border-secondary-200 text-secondary-600'"
+                >
+                  <input v-model="paymentSettings[wallet.key]" type="checkbox" class="h-4 w-4 rounded border-secondary-300 text-accent-600 focus:ring-accent-500" />
+                  {{ wallet.label }}
+                </label>
               </div>
             </div>
-          </div>
 
-          <div class="admin-form-section">
-            <label class="flex cursor-pointer items-center justify-between gap-3">
-              <span>
-                <span class="block text-body-sm font-semibold text-secondary-900">
-                  Enable Fiuu payment
-                </span>
-                <span class="admin-hint">Show card payments at checkout.</span>
+            <label class="flex items-start justify-between gap-4 rounded-xl border border-secondary-200 p-4">
+              <span class="min-w-0">
+                <span class="block text-body-sm font-semibold text-secondary-900">Manual bank transfer</span>
+                <span class="block text-caption text-secondary-500">Customers transfer to your account and upload a receipt for an admin to verify.</span>
               </span>
-              <span
-                class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors"
-                :class="paymentSettings.fiuu_enabled ? 'bg-accent-500' : 'bg-secondary-300'"
-              >
-                <span
-                  class="inline-block h-4 w-4 transform rounded-full bg-white transition-transform"
-                  :class="paymentSettings.fiuu_enabled ? 'translate-x-6' : 'translate-x-1'"
-                ></span>
-                <input
-                  v-model="paymentSettings.fiuu_enabled"
-                  type="checkbox"
-                  class="sr-only"
-                />
-              </span>
+              <input v-model="paymentSettings.bank_transfer_enabled" type="checkbox" class="mt-1 h-5 w-5 shrink-0 rounded border-secondary-300 text-accent-600 focus:ring-accent-500" />
             </label>
           </div>
+          <p v-if="availableMethodsSummary" class="mt-3 text-caption text-secondary-500">
+            Currently offered: {{ availableMethodsSummary }}
+          </p>
         </AdminSectionCard>
 
-        <!-- Manual Bank Transfer -->
         <AdminSectionCard
-          title="Manual bank transfer"
-          subtitle="Offline payments verified by your team."
+          v-if="paymentSettings.bank_transfer_enabled"
+          title="Bank account for transfers"
+          subtitle="Shown to customers who choose bank transfer, and on unpaid invoices."
         >
-          <div class="admin-form-section">
-            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div>
-                <label class="admin-label">Bank name</label>
-                <input
-                  v-model="paymentSettings.bank_name"
-                  type="text"
-                  class="admin-field"
-                  placeholder="Maybank / CIMB / Public Bank"
-                />
-              </div>
-              <div>
-                <label class="admin-label">Account holder name</label>
-                <input
-                  v-model="paymentSettings.bank_account_name"
-                  type="text"
-                  class="admin-field"
-                  placeholder="NFCGo Sdn Bhd"
-                />
-              </div>
-              <div class="md:col-span-2">
-                <label class="admin-label">Account number</label>
-                <input
-                  v-model="paymentSettings.bank_account_number"
-                  type="text"
-                  class="admin-field"
-                  placeholder="1234567890"
-                />
-              </div>
+          <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div>
+              <label class="admin-label">Bank name</label>
+              <input v-model="paymentSettings.bank_name" type="text" class="admin-field" placeholder="Maybank" maxlength="100" />
+              <p v-if="paymentErrors.bank_name" class="mt-1 text-caption text-red-600">{{ paymentErrors.bank_name }}</p>
+            </div>
+            <div>
+              <label class="admin-label">Account holder</label>
+              <input v-model="paymentSettings.bank_account_name" type="text" class="admin-field" placeholder="NFCGo Sdn Bhd" maxlength="150" />
+            </div>
+            <div>
+              <label class="admin-label">Account number</label>
+              <input v-model="paymentSettings.bank_account_number" type="text" inputmode="numeric" class="admin-field font-mono" placeholder="5140 1234 5678" maxlength="40" />
+              <p v-if="paymentErrors.bank_account_number" class="mt-1 text-caption text-red-600">{{ paymentErrors.bank_account_number }}</p>
+            </div>
+            <div>
+              <label class="admin-label">SWIFT code <span class="text-secondary-400">(optional)</span></label>
+              <input v-model="paymentSettings.bank_swift" type="text" class="admin-field font-mono uppercase" placeholder="MBBEMYKL" maxlength="11" />
+              <p v-if="paymentErrors.bank_swift" class="mt-1 text-caption text-red-600">{{ paymentErrors.bank_swift }}</p>
             </div>
           </div>
-
-          <div class="admin-form-section">
-            <label class="flex cursor-pointer items-center justify-between gap-3">
-              <span>
-                <span class="block text-body-sm font-semibold text-secondary-900">
-                  Enable manual bank transfer
-                </span>
-                <span class="admin-hint">Let customers pay by transferring funds.</span>
-              </span>
-              <span
-                class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors"
-                :class="paymentSettings.bank_transfer_enabled ? 'bg-accent-500' : 'bg-secondary-300'"
-              >
-                <span
-                  class="inline-block h-4 w-4 transform rounded-full bg-white transition-transform"
-                  :class="paymentSettings.bank_transfer_enabled ? 'translate-x-6' : 'translate-x-1'"
-                ></span>
-                <input
-                  v-model="paymentSettings.bank_transfer_enabled"
-                  type="checkbox"
-                  class="sr-only"
-                />
-              </span>
-            </label>
-          </div>
+          <p v-if="!paymentSettings.bank_account_number" class="mt-3 text-caption text-amber-700">
+            No account entered here, so checkout uses the accounts configured on the server. If there are none, bank transfer is hidden.
+          </p>
         </AdminSectionCard>
 
-        <!-- E-Wallet -->
         <AdminSectionCard
-          title="E-wallet payments"
-          subtitle="Choose the wallets customers can pay with."
+          title="Customer payment instructions"
+          subtitle="Optional note shown with the bank transfer details at checkout."
         >
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <label
-              class="flex cursor-pointer items-center gap-3 rounded-xl border-2 p-4 transition"
-              :class="
-                paymentSettings.ewallet_tng
-                  ? 'border-accent-500 bg-accent-50'
-                  : 'border-secondary-200 hover:border-secondary-300'
-              "
-            >
-              <input
-                v-model="paymentSettings.ewallet_tng"
-                type="checkbox"
-                class="h-4 w-4 rounded border-secondary-300 text-accent-600 focus:ring-accent-500"
-              />
-              <span class="min-w-0">
-                <span class="block text-body-sm font-semibold text-secondary-900">Touch 'n Go</span>
-                <span class="block text-caption text-secondary-500">eWallet</span>
-              </span>
-            </label>
-            <label
-              class="flex cursor-pointer items-center gap-3 rounded-xl border-2 p-4 transition"
-              :class="
-                paymentSettings.ewallet_grabpay
-                  ? 'border-accent-500 bg-accent-50'
-                  : 'border-secondary-200 hover:border-secondary-300'
-              "
-            >
-              <input
-                v-model="paymentSettings.ewallet_grabpay"
-                type="checkbox"
-                class="h-4 w-4 rounded border-secondary-300 text-accent-600 focus:ring-accent-500"
-              />
-              <span class="min-w-0">
-                <span class="block text-body-sm font-semibold text-secondary-900">GrabPay</span>
-                <span class="block text-caption text-secondary-500">eWallet</span>
-              </span>
-            </label>
-            <label
-              class="flex cursor-pointer items-center gap-3 rounded-xl border-2 p-4 transition"
-              :class="
-                paymentSettings.ewallet_shopeepay
-                  ? 'border-accent-500 bg-accent-50'
-                  : 'border-secondary-200 hover:border-secondary-300'
-              "
-            >
-              <input
-                v-model="paymentSettings.ewallet_shopeepay"
-                type="checkbox"
-                class="h-4 w-4 rounded border-secondary-300 text-accent-600 focus:ring-accent-500"
-              />
-              <span class="min-w-0">
-                <span class="block text-body-sm font-semibold text-secondary-900">ShopeePay</span>
-                <span class="block text-caption text-secondary-500">eWallet</span>
-              </span>
-            </label>
-            <label
-              class="flex cursor-pointer items-center gap-3 rounded-xl border-2 p-4 transition"
-              :class="
-                paymentSettings.ewallet_duitnow
-                  ? 'border-accent-500 bg-accent-50'
-                  : 'border-secondary-200 hover:border-secondary-300'
-              "
-            >
-              <input
-                v-model="paymentSettings.ewallet_duitnow"
-                type="checkbox"
-                class="h-4 w-4 rounded border-secondary-300 text-accent-600 focus:ring-accent-500"
-              />
-              <span class="min-w-0">
-                <span class="block text-body-sm font-semibold text-secondary-900">DuitNow</span>
-                <span class="block text-caption text-secondary-500">QR Payment</span>
-              </span>
-            </label>
-          </div>
+          <textarea
+            v-model="paymentSettings.payment_instructions"
+            rows="3"
+            maxlength="1000"
+            class="admin-field"
+            placeholder="Use your order number as the transfer reference. Orders are confirmed within 1 business day."
+          ></textarea>
+          <p class="mt-1 text-right text-caption text-secondary-500">{{ (paymentSettings.payment_instructions || '').length }} / 1,000</p>
         </AdminSectionCard>
 
-        <!-- Actions -->
         <div class="flex justify-end">
-          <button
-            type="submit"
-            :disabled="savingPayment"
-            class="admin-btn admin-btn--primary"
-          >
-            <Icon
-              v-if="savingPayment"
-              name="heroicons:arrow-path"
-              class="h-4 w-4 animate-spin"
-            />
-            <Icon v-else name="heroicons:check" class="h-4 w-4" />
+          <button type="submit" :disabled="savingPayment" class="admin-btn admin-btn--primary">
+            <Icon :name="savingPayment ? 'heroicons:arrow-path' : 'heroicons:check'" class="h-4 w-4" :class="{ 'animate-spin': savingPayment }" />
             {{ savingPayment ? 'Saving…' : 'Save payment settings' }}
           </button>
         </div>
+      </form>
+    </div>
+
+    <!-- ================= INVOICE SETTINGS TAB ================= -->
+    <!-- Letterhead used on invoice PDFs. Each invoice keeps a copy of these
+         details from the day it was issued, so edits never change old invoices. -->
+    <div v-show="activeMainTab === 'invoice'">
+      <form class="space-y-6" @submit.prevent="saveInvoiceSettings">
+        <AdminSectionCard
+          title="Letterhead"
+          subtitle="Company name, address, registration and tax numbers come from General → Company information. The logo is the system logo."
+        >
+          <div class="grid grid-cols-1 gap-3 text-body-sm sm:grid-cols-2">
+            <div class="rounded-lg border border-secondary-200 bg-secondary-50 p-3">
+              <p class="text-caption uppercase tracking-wide text-secondary-500">Company</p>
+              <p class="mt-1 font-semibold text-secondary-900">{{ invoiceLetterhead.name || '—' }}</p>
+              <p class="text-secondary-600">
+                <span v-if="invoiceLetterhead.reg_no">Reg. No. {{ invoiceLetterhead.reg_no }}</span>
+                <span v-if="invoiceLetterhead.reg_no && invoiceLetterhead.tax_id"> · </span>
+                <span v-if="invoiceLetterhead.tax_id">Tax ID {{ invoiceLetterhead.tax_id }}</span>
+              </p>
+              <p class="whitespace-pre-line text-secondary-600">{{ invoiceLetterhead.address || 'No address set' }}</p>
+            </div>
+            <div class="rounded-lg border border-secondary-200 bg-secondary-50 p-3">
+              <p class="text-caption uppercase tracking-wide text-secondary-500">Logo</p>
+              <p class="mt-1 text-secondary-900">
+                {{ invoiceLetterhead.has_logo ? 'System logo is printed on invoices.' : 'No PNG or JPG system logo uploaded — the company name is used instead.' }}
+              </p>
+              <button type="button" class="mt-2 text-body-sm font-medium text-accent-700 hover:underline" @click="activeMainTab = 'general'">
+                Edit company details and logo
+              </button>
+            </div>
+          </div>
+        </AdminSectionCard>
+
+        <AdminSectionCard title="Contact lines" subtitle="Leave blank to use the support phone, support email and app URL from General.">
+          <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div>
+              <label class="admin-label">Billing phone</label>
+              <input v-model="invoiceSettings.company_phone" type="tel" class="admin-field" maxlength="50" placeholder="+60 3-1234 5678" />
+            </div>
+            <div>
+              <label class="admin-label">Billing email</label>
+              <input v-model="invoiceSettings.company_email" type="email" class="admin-field" maxlength="150" placeholder="billing@nfcgo.com" />
+              <p v-if="invoiceErrors.company_email" class="mt-1 text-caption text-red-600">{{ invoiceErrors.company_email }}</p>
+            </div>
+            <div>
+              <label class="admin-label">Website</label>
+              <input v-model="invoiceSettings.company_website" type="url" class="admin-field" maxlength="200" placeholder="https://nfcgo.com" />
+              <p v-if="invoiceErrors.company_website" class="mt-1 text-caption text-red-600">{{ invoiceErrors.company_website }}</p>
+            </div>
+          </div>
+        </AdminSectionCard>
+
+        <AdminSectionCard title="Payment and footer" subtitle="Printed at the bottom of every invoice.">
+          <div class="space-y-4">
+            <label class="flex items-start justify-between gap-4 rounded-xl border border-secondary-200 p-4">
+              <span>
+                <span class="block text-body-sm font-semibold text-secondary-900">Show bank details on unpaid invoices</span>
+                <span class="block text-caption text-secondary-500">Uses the bank account from Payment Settings.</span>
+              </span>
+              <input v-model="invoiceSettings.show_bank_details" type="checkbox" class="mt-1 h-5 w-5 rounded border-secondary-300 text-accent-600 focus:ring-accent-500" />
+            </label>
+            <div>
+              <label class="admin-label">Payment notes</label>
+              <textarea v-model="invoiceSettings.payment_notes" rows="2" maxlength="600" class="admin-field" placeholder="Please include the invoice number as your payment reference."></textarea>
+            </div>
+            <div>
+              <label class="admin-label">Terms</label>
+              <textarea v-model="invoiceSettings.terms" rows="2" maxlength="600" class="admin-field" placeholder="Payment due upon receipt."></textarea>
+            </div>
+            <div>
+              <label class="admin-label">Footer note</label>
+              <input v-model="invoiceSettings.footer_note" type="text" maxlength="300" class="admin-field" placeholder="Thank you for choosing NFCGo." />
+            </div>
+          </div>
+        </AdminSectionCard>
+
+        <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <button type="button" class="admin-btn admin-btn--outline" :disabled="previewingInvoice" @click="previewInvoiceBranding">
+            <Icon :name="previewingInvoice ? 'heroicons:arrow-path' : 'heroicons:eye'" class="h-4 w-4" :class="{ 'animate-spin': previewingInvoice }" />
+            Preview sample invoice
+          </button>
+          <button type="submit" :disabled="savingInvoice" class="admin-btn admin-btn--primary">
+            <Icon :name="savingInvoice ? 'heroicons:arrow-path' : 'heroicons:check'" class="h-4 w-4" :class="{ 'animate-spin': savingInvoice }" />
+            {{ savingInvoice ? 'Saving…' : 'Save invoice settings' }}
+          </button>
+        </div>
+        <p class="text-right text-caption text-secondary-500">The preview uses saved settings — save first to see your changes.</p>
       </form>
     </div>
 
@@ -1377,6 +1370,7 @@ const mainTabs = [
   { id: 'pricing', name: 'Plan Pricing', icon: 'heroicons:currency-dollar' },
   { id: 'legal', name: 'Legal Documents', icon: 'heroicons:scale' },
   { id: 'payment', name: 'Payment Settings', icon: 'heroicons:credit-card' },
+  { id: 'invoice', name: 'Invoices', icon: 'heroicons:document-text' },
   { id: 'email', name: 'Email Settings', icon: 'heroicons:envelope' },
   { id: 'maintenance', name: 'Maintenance', icon: 'heroicons:wrench-screwdriver' },
 ];
@@ -1986,44 +1980,136 @@ const activeLegalTab = ref('terms');
 
 
 // ================= PAYMENT SETTINGS =================
+// Only non-secret options are editable; gateway keys live in the server .env
+// and come back masked in `gateway`.
 const savingPayment = ref(false);
 const paymentSettings = reactive({
-  fiuu_merchant_id: '',
-  fiuu_verify_key: '',
-  fiuu_secret_key: '',
-  fiuu_enabled: true,
-  fiuu_environment: 'sandbox',
+  online_payment_enabled: true,
+  bank_transfer_enabled: true,
   bank_name: '',
   bank_account_name: '',
   bank_account_number: '',
-  bank_transfer_enabled: true,
+  bank_swift: '',
   ewallet_tng: true,
   ewallet_grabpay: true,
+  ewallet_boost: true,
   ewallet_shopeepay: true,
-  ewallet_duitnow: true,
+  payment_instructions: '',
 });
+const paymentGateway = reactive({});
+const paymentAvailable = ref({});
+const paymentErrors = reactive({ bank_name: '', bank_account_number: '', bank_swift: '' });
+const walletOptions = [
+  { key: 'ewallet_tng', label: "Touch 'n Go" },
+  { key: 'ewallet_grabpay', label: 'GrabPay' },
+  { key: 'ewallet_boost', label: 'Boost' },
+  { key: 'ewallet_shopeepay', label: 'ShopeePay' },
+];
+const methodLabels = { card: 'Card', fpx: 'FPX', duitnow: 'DuitNow', ewallet: 'E-wallet', manual_bank: 'Bank transfer' };
+const availableMethodsSummary = computed(() =>
+  Object.entries(paymentAvailable.value || {})
+    .filter(([, on]) => on)
+    .map(([key]) => methodLabels[key] || key)
+    .join(', ') || 'none'
+);
+
+const applyPaymentResponse = (response) => {
+  if (response?.data) Object.assign(paymentSettings, response.data);
+  if (response?.gateway) Object.assign(paymentGateway, response.gateway);
+  if (response?.available_methods) paymentAvailable.value = response.available_methods;
+};
 
 const loadPaymentSettings = async () => {
   try {
     const response = await $api.get('/admin/system-settings/payment');
-    if (response.success && response.data) {
-      Object.assign(paymentSettings, response.data);
-    }
-  } catch (e) { console.log('No saved payment settings found, using defaults'); }
+    if (response.success) applyPaymentResponse(response);
+  } catch (e) {
+    console.error('Failed to load payment settings', e);
+    $toast.error('Failed to load payment settings');
+  }
 };
 
 const savePaymentSettings = async () => {
+  Object.keys(paymentErrors).forEach((k) => (paymentErrors[k] = ''));
   savingPayment.value = true;
   try {
-    const response = await $api.post('/admin/system-settings/payment', paymentSettings);
+    const response = await $api.post('/admin/system-settings/payment', { ...paymentSettings });
     if (response.success) {
-      $toast.success('Payment settings saved successfully');
+      $toast.success(response.message || 'Payment settings saved');
+      await loadPaymentSettings();
     }
   } catch (e) {
-    console.error('Error saving payment settings:', e);
-    $toast.error(e?.data?.message || 'Failed to save payment settings');
+    const errors = e?.data?.errors || e?.response?.data?.errors || {};
+    Object.keys(paymentErrors).forEach((k) => (paymentErrors[k] = errors[k]?.[0] || ''));
+    $toast.error(e?.data?.message || e?.response?.data?.message || 'Failed to save payment settings');
   } finally {
     savingPayment.value = false;
+  }
+};
+
+// ================= INVOICE SETTINGS =================
+const savingInvoice = ref(false);
+const previewingInvoice = ref(false);
+const invoiceSettings = reactive({
+  company_phone: '',
+  company_email: '',
+  company_website: '',
+  footer_note: '',
+  payment_notes: '',
+  terms: '',
+  show_bank_details: true,
+});
+const invoiceLetterhead = reactive({});
+const invoiceErrors = reactive({ company_email: '', company_website: '' });
+
+const loadInvoiceSettings = async () => {
+  try {
+    const response = await $api.get('/admin/system-settings/invoice');
+    if (response.success) {
+      Object.assign(invoiceSettings, response.data || {});
+      Object.assign(invoiceLetterhead, response.letterhead || {});
+    }
+  } catch (e) {
+    console.error('Failed to load invoice settings', e);
+  }
+};
+
+const saveInvoiceSettings = async () => {
+  Object.keys(invoiceErrors).forEach((k) => (invoiceErrors[k] = ''));
+  savingInvoice.value = true;
+  try {
+    const response = await $api.post('/admin/system-settings/invoice', { ...invoiceSettings });
+    if (response.success) {
+      $toast.success(response.message || 'Invoice settings saved');
+      await loadInvoiceSettings();
+    }
+  } catch (e) {
+    const errors = e?.data?.errors || e?.response?.data?.errors || {};
+    Object.keys(invoiceErrors).forEach((k) => (invoiceErrors[k] = errors[k]?.[0] || ''));
+    $toast.error(e?.data?.message || e?.response?.data?.message || 'Failed to save invoice settings');
+  } finally {
+    savingInvoice.value = false;
+  }
+};
+
+// The PDF needs the bearer token, so fetch it and open a blob URL.
+const previewInvoiceBranding = async () => {
+  previewingInvoice.value = true;
+  const tab = window.open('', '_blank');
+  try {
+    const token = useCookie('auth-token').value;
+    const res = await fetch(`${useRuntimeConfig().public.apiBaseUrl}/admin/system-settings/invoice/preview`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/pdf' },
+    });
+    if (!res.ok) throw new Error('Preview failed');
+    const url = URL.createObjectURL(await res.blob());
+    if (tab) tab.location.href = url;
+    else window.open(url, '_blank');
+  } catch (e) {
+    if (tab) tab.close();
+    $toast.error('The sample invoice could not be generated');
+  } finally {
+    previewingInvoice.value = false;
   }
 };
 
@@ -2116,6 +2202,7 @@ onMounted(async () => {
   await loadAppearanceSettings();
   await loadPrices();
   await loadPaymentSettings();
+  await loadInvoiceSettings();
   await loadEmailSettings();
   await loadMaintenanceSettings();
 });

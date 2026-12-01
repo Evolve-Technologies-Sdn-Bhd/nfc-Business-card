@@ -637,33 +637,43 @@ class PaymentService
                 ]);
             }
 
-            // For Fiuu refunds, we need to call their API
+            $metadata = array_merge($refund->metadata ?? [], array_filter([
+                'decision_note' => $data['decision_note'] ?? null,
+                'payout_reference' => $data['payout_reference'] ?? null,
+            ]));
+
             if ($transaction->provider === 'fiuu') {
+                // Money goes back through the gateway.
                 $refundResult = $this->processFiuuRefund($transaction, $amount, $reason);
 
                 $refund->update([
                     'provider_refund_id' => $refundResult['refund_id'] ?? null,
                     'status' => $refundResult['success'] ? 'succeeded' : 'failed',
+                    'failure_message' => $refundResult['success'] ? null : mb_substr((string) ($refundResult['error'] ?? 'Gateway refused the refund'), 0, 500),
                     'processed_at' => now(),
+                    'metadata' => $metadata,
                 ]);
             } else {
-                // Non-Fiuu providers: the refund has been processed/admin-approved
-                // locally, so mark it as succeeded.
+                // Manual bank transfer: the admin sends the money themselves; the
+                // payout reference they enter is the record that it was sent.
+                if (empty($data['payout_reference'])) {
+                    throw new Exception('A payout reference is required to approve a manual refund');
+                }
                 $refund->update([
                     'status' => 'succeeded',
                     'processed_at' => now(),
+                    'metadata' => $metadata,
                 ]);
             }
 
-            // Update transaction status
-            $totalRefunded = $transaction->refresh()->total_refunded;
-            if ($totalRefunded >= $transaction->amount) {
-                $transaction->update(['status' => 'refunded']);
-            } else {
-                $transaction->update(['status' => 'partially_refunded']);
+            // A failed gateway refund changes nothing on the payment.
+            if ($refund->status !== 'succeeded') {
+                return $refund->fresh();
             }
 
-            return $refund;
+            $this->applyRefundToRecords($transaction, $refund);
+
+            return $refund->fresh();
 
         } catch (Exception $e) {
             Log::error('Refund processing failed', [
@@ -671,6 +681,39 @@ class PaymentService
                 'error' => $e->getMessage(),
             ]);
             throw $e;
+        }
+    }
+
+    /**
+     * Bring the payment, invoice and order in line with a successful refund.
+     */
+    protected function applyRefundToRecords(Transaction $transaction, Refund $refund): void
+    {
+        $transaction->refresh();
+        $fullyRefunded = $transaction->total_refunded + 0.001 >= (float) $transaction->amount;
+        $transaction->update(['status' => $fullyRefunded ? 'refunded' : 'partially_refunded']);
+
+        $invoice = \App\Models\Invoice::where('transaction_id', $transaction->id)
+            ->doesntHave('regeneratedVersions')
+            ->latest('id')
+            ->first();
+        if ($invoice) {
+            $meta = $invoice->metadata ?? [];
+            $meta['refunded_amount'] = round((float) $transaction->total_refunded, 2);
+            $meta['refunds'] = array_values(array_unique(array_merge($meta['refunds'] ?? [], [$refund->refund_id])));
+            $invoice->update([
+                'metadata' => $meta,
+                'status' => $fullyRefunded ? 'refunded' : $invoice->status,
+            ]);
+            try {
+                app(\App\Services\InvoiceService::class)->generatePDF($invoice->fresh());
+            } catch (\Throwable $e) {
+                Log::warning('Invoice PDF not refreshed after refund: ' . $e->getMessage());
+            }
+        }
+
+        if ($fullyRefunded && $transaction->order && !in_array($transaction->order->status, ['refunded', 'cancelled'], true)) {
+            $transaction->order->update(['status' => 'refunded']);
         }
     }
 
@@ -693,10 +736,21 @@ class PaymentService
                 'signature' => $this->generateRefundSignature($transaction, $amount),
             ]);
 
-            if ($response->successful()) {
+            // Fiuu answers HTTP 200 even when it refuses a refund; the body
+            // carries the outcome (Status "00" accepted, "22" pending at the
+            // bank, anything else refused).
+            $body = $response->json() ?? [];
+            $status = (string) ($body['Status'] ?? $body['status'] ?? '');
+            if ($response->successful() && in_array($status, ['00', '22'], true)) {
                 return [
                     'success' => true,
-                    'refund_id' => $response->json('RefundID'),
+                    'refund_id' => $body['RefundID'] ?? $body['refund_id'] ?? null,
+                ];
+            }
+            if ($response->successful()) {
+                return [
+                    'success' => false,
+                    'error' => $body['reason'] ?? $body['StatCode'] ?? $body['error_desc'] ?? ('Status ' . ($status ?: 'missing')),
                 ];
             }
 
