@@ -56,6 +56,7 @@ export function isMaintenanceExemptPath(to, status) {
   ) {
     return true;
   }
-  if (status?.allow_public_profiles && path.startsWith("/profile")) return true;
+  // NFC chip links (/t/{code}) lead to a public profile, so they follow the same rule.
+  if (status?.allow_public_profiles && (path.startsWith("/profile") || path.startsWith("/t/"))) return true;
   return false;
 }

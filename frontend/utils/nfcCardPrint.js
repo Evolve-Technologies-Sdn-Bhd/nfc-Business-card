@@ -51,6 +51,7 @@ export function cardFacts(card, { statusLabel = (s) => s, profileUrl = "" } = {}
     ["Activated", fmtDate(card.user_received_confirmed_at)],
     ["Tracking", [card.courier, card.tracking_number].filter(Boolean).join(" · ")],
     ["Profile URL", profileUrl],
+    ["NFC chip link", card.tap_url && typeof window !== "undefined" ? `${window.location.origin}${card.tap_url}` : ""],
   ];
   return rows.filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== "").map(([label, value]) => ({ label, value: String(value) }));
 }

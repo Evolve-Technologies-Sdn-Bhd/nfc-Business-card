@@ -133,6 +133,10 @@ Route::post('/nfc-cards/{nfcCard}/contact', [NfcCardController::class, 'submitCo
 Route::post('/analytics/track', [AnalyticsController::class, 'track'])->middleware('throttle:30,1'); // 30 writes per minute
 // Profile page events (view with arrival source, contact clicks, vCard, share).
 Route::post('/profile-events', [\App\Http\Controllers\Api\ProfileEventController::class, 'store'])->middleware('throttle:60,1');
+// NFC chip link /t/{code}: count the tap server-side, return the profile to open.
+Route::post('/tap/{code}', [\App\Http\Controllers\Api\ProfileEventController::class, 'tap'])
+    ->where('code', '[A-Za-z0-9]{4,12}')
+    ->middleware('throttle:60,1');
 Route::post('/nfc/tap/{nfcId}', [NfcController::class, 'tap'])->middleware('throttle:30,1'); // 30 writes per minute
 
 // Business plan enquiries (public — homepage + plan selection forms)

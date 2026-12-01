@@ -32,6 +32,8 @@ class ProfileEventController extends Controller
             'target' => 'nullable|string|max:120',
             'link_id' => 'nullable|integer',
             'referrer' => 'nullable|string|max:500',
+            // The tap was already counted by POST /tap/{code}; record the view only.
+            'arrival_recorded' => 'nullable|boolean',
         ]);
 
         if ($validator->fails()) {
@@ -45,6 +47,10 @@ class ProfileEventController extends Controller
         // page never shows an error to a visitor.
         if (!$card || !$landingPage || !$landingPage->is_active || ($card->is_digital && $card->status !== 'active')) {
             return response()->json(['success' => true, 'tracked' => false]);
+        }
+
+        if ($this->isOwner($card)) {
+            return response()->json(['success' => true, 'tracked' => false, 'reason' => 'owner']);
         }
 
         $event = $request->input('event');
@@ -78,7 +84,7 @@ class ProfileEventController extends Controller
         ];
 
         $recorded = [];
-        if ($event === 'profile_view') {
+        if ($event === 'profile_view' && !$request->boolean('arrival_recorded')) {
             $arrival = match ($request->input('source')) {
                 'nfc' => 'nfc_tap',
                 'qr' => 'qr_scan',
@@ -103,6 +109,49 @@ class ProfileEventController extends Controller
     }
 
     /** Keep the physical tag's own counters in step with real taps. */
+    /**
+     * POST /api/tap/{code} — the NFC chip opens /t/{code}; the page calls this.
+     *
+     * The tap is counted here on the server (one per visitor per 10 minutes,
+     * never the card owner's own taps), then the visitor is sent to the
+     * card's current profile. The code never changes when the owner renames
+     * their profile, so a locked chip keeps working.
+     */
+    public function tap(Request $request, string $code)
+    {
+        $card = NfcCard::with('landingPage')->where('tap_code', strtoupper(trim($code)))->first();
+        $page = $card?->landingPage;
+
+        if (!$card) {
+            return response()->json(['success' => false, 'reason' => 'unknown', 'message' => 'This card link is not recognised.'], 404);
+        }
+        if (!$page || !$page->is_active || ($card->is_digital && $card->status !== 'active') || in_array($card->status, ['cancelled', 'rejected'], true)) {
+            return response()->json(['success' => false, 'reason' => 'inactive', 'message' => 'This card is not active right now.'], 410);
+        }
+
+        $counted = false;
+        if (!$this->isOwner($card)) {
+            $counted = (bool) $this->tracker->record($card, 'nfc_tap', $request, ['source' => 'nfc']);
+            if ($counted) {
+                $this->touchTag($card);
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'counted' => $counted,
+            'profile_path' => $card->public_url,
+        ]);
+    }
+
+    /** The signed-in visitor owns this card (bearer token sent by the app). */
+    private function isOwner(NfcCard $card): bool
+    {
+        $viewer = auth('sanctum')->user();
+
+        return $viewer && (int) $viewer->id === (int) $card->user_id;
+    }
+
     private function touchTag(NfcCard $card): void
     {
         $tag = $card->nfcTag;

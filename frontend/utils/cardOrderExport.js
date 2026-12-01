@@ -56,8 +56,8 @@ export function cardRow(card, profileUrl) {
     cols: {
       'NFC card ID': card.nfc_card_id || '',
       'Card number': card.card_number || '',
-      // Written to the chip: ?src=nfc lets the profile count the visit as a tap.
-      'Profile URL (encode)': withSource(profileUrl(card), 'nfc'),
+      // Written to the chip: the permanent /t/{code} link (counted as a tap).
+      'NFC URL (encode)': chipUrl(card, profileUrl),
       Status: STATUS_LABELS[card.status] || card.status || '',
       'Card owner': card.card_owner || '',
       'Account email': card.user?.email || '',
@@ -111,7 +111,7 @@ export async function exportExcel(rows) {
   const enc = rows.map((r, i) => ({
     No: i + 1,
     'NFC card ID': r.cols['NFC card ID'],
-    'URL to write': withSource(r.url, 'nfc'),
+    'URL to write': chipUrl(r.card, () => r.url),
     'Name on card': r.cols['Name on card'] || r.cols['Card owner'],
     Done: '',
   }));
@@ -142,6 +142,12 @@ async function faceCanvas(design, side, pxPerMm, loadImg, profileUrl = "") {
   return renderCardFace({ background: url, layout: parse(layout), data, size, pxPerMm, loadImg });
 }
 
+// URL to write on the NFC chip: permanent tap link, else profile URL + ?src=nfc.
+function chipUrl(card, profileUrl) {
+  if (card?.tap_url && typeof window !== "undefined") return `${window.location.origin}${card.tap_url}`;
+  return withSource(profileUrl(card), "nfc");
+}
+
 function withSource(url, src) {
   if (!url) return url;
   return `${url}${url.includes("?") ? "&" : "?"}src=${src}`;
@@ -165,7 +171,7 @@ function jobSheet(doc, rows, title) {
     ['Name on card', 38],
     ['Design', 40],
     ['Status', 28],
-    ['Profile URL (encode)', 91],
+    ['NFC URL (encode)', 91],
   ];
   const left = 12;
   let y = 0;
@@ -209,7 +215,7 @@ function jobSheet(doc, rows, title) {
       r.cols['Name on card'],
       r.design ? r.cols.Template || r.cols['Design type'] : 'NO DESIGN RECORDED',
       r.cols.Status,
-      r.url,
+      r.cols['NFC URL (encode)'],
     ];
     let x = left + 2;
     cols.forEach(([, w], c) => {
