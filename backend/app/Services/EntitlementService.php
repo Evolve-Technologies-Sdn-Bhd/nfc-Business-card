@@ -45,9 +45,13 @@ class EntitlementService
         // resolve the answer in memory without an extra query.
         // Free-plan digital cards are never an entitlement: they exist only so a
         // Free account has somewhere to store its profile (DigitalCardService).
+        // A card moved to Free (its subscription ended) no longer grants paid
+        // access either: it would otherwise keep a cancelled customer on the
+        // paid plan for as long as they hold the card.
         if ($plans === null && $user->relationLoaded('nfcCards')) {
             return $user->getRelation('nfcCards')->contains(
                 fn ($card) => !$card->is_digital
+                    && $card->subscription_plan !== 'free'
                     && in_array($card->status, self::CARD_ENTITLEMENT_STATUSES, true)
             );
         }
@@ -56,6 +60,8 @@ class EntitlementService
 
         if ($plans !== null) {
             $query->whereIn('subscription_plan', $plans);
+        } else {
+            $query->where(fn ($q) => $q->whereNull('subscription_plan')->orWhere('subscription_plan', '!=', 'free'));
         }
 
         return $query->exists();

@@ -65,6 +65,13 @@ class OrderFulfilmentService
                 return;
             }
 
+            // A plan renewal buys time on the subscription, not a card.
+            if ($this->orderKind($order) === CheckoutPricingService::KIND_RENEWAL) {
+                $this->renewSubscription($order, $user);
+                $order->update(['fulfilled_at' => now()]);
+                return;
+            }
+
             // 2) Card fulfilment — link an existing card if the order already had
             //    one, otherwise create one card per ordered quantity.
             $preShipmentStatus = 'payment_verified';
@@ -133,8 +140,8 @@ class OrderFulfilmentService
             //    for card-purchase payments). An extra card bought on the active
             //    plan leaves the subscription as it is — only the card was paid for.
             if ($this->orderKind($order) !== CheckoutPricingService::KIND_ADD_ON) {
+                // The SubscriptionObserver moves every card to the new plan.
                 $this->syncSubscription($order, $user);
-                $this->alignCardsToPlan($order, $user);
             }
 
             // 5) Stamp fulfilment — the permanent idempotency marker.
@@ -255,36 +262,69 @@ class OrderFulfilmentService
     }
 
     /**
-     * After a plan purchase every card the customer owns follows the new plan.
-     * The public profile, builder limits and card entitlement read the card's
-     * own subscription_plan, so without this a downgraded customer kept the
-     * old plan's features on the cards bought before.
+     * Extend the renewed subscription by one interval from the end of the
+     * current period (or from now once it has ended), and clear any pending
+     * cancellation. Saving it makes the SubscriptionObserver mark the account
+     * active again and put every card back on the plan.
      */
-    protected function alignCardsToPlan(Order $order, User $user): void
+    protected function renewSubscription(Order $order, User $user): void
     {
         $metadata = is_array($order->metadata) ? $order->metadata : [];
-        $plan = $metadata['plan'] ?? null;
+        $pricing = app(CheckoutPricingService::class);
 
-        if (!in_array($plan, ['basic', 'premium'], true)) {
+        $subscription = Subscription::where('user_id', $user->id)
+            ->when(!empty($metadata['renew_subscription_id']), fn ($q) => $q->whereKey($metadata['renew_subscription_id']))
+            ->latest('created_at')
+            ->latest('id')
+            ->first();
+
+        if (!$subscription) {
+            // Nothing left to extend (removed meanwhile): start a fresh one.
+            $this->syncSubscription($order, $user);
             return;
         }
 
-        // Business team cards follow the company's plan, not this purchase.
-        $changed = NfcCard::where('user_id', $user->id)
-            ->physical()
-            ->whereNull('business_account_id')
-            ->where(fn ($q) => $q->whereNull('subscription_plan')->orWhere('subscription_plan', '!=', $plan))
-            ->update(['subscription_plan' => $plan]);
+        $start = $pricing->renewalStart($subscription);
+        $end = $pricing->addInterval($start, $subscription->interval);
+        $subMeta = is_array($subscription->metadata) ? $subscription->metadata : [];
+        // Reminders are per period: the next one starts with none sent.
+        unset($subMeta['reminders']);
+        $subMeta['renewals'] = array_merge($subMeta['renewals'] ?? [], [[
+            'order_id' => $order->id,
+            'order_number' => $order->order_number,
+            'renewed_at' => now()->toIso8601String(),
+            'period_end' => $end->toIso8601String(),
+        ]]);
 
-        if ($changed > 0) {
-            Log::info('Cards moved to the purchased plan', [
-                'user_id' => $user->id,
-                'order_id' => $order->id,
-                'plan' => $plan,
-                'previous_plan' => $metadata['previous_plan'] ?? null,
-                'cards' => $changed,
+        $subscription->update([
+            'status' => 'active',
+            'plan_type' => $metadata['plan'] ?? $subscription->plan_type,
+            'amount' => (float) ($metadata['plan_price'] ?? $order->total),
+            'current_period_start' => $start->isFuture() ? $subscription->current_period_start : $start,
+            'current_period_end' => $end,
+            'next_billing_date' => $end,
+            'cancelled_at' => null,
+            'cancellation_reason' => null,
+            'metadata' => $subMeta,
+        ]);
+
+        try {
+            app(NotificationService::class)->create($user, 'subscription_renewed', [
+                'plan' => ucfirst((string) $subscription->plan_type),
+                'date' => $end->toFormattedDateString(),
+                'action_url' => '/UserDashboard/Settings',
+                'action_text' => 'View subscription',
             ]);
+        } catch (\Throwable $e) {
+            Log::warning('Renewal notification failed', ['user_id' => $user->id, 'error' => $e->getMessage()]);
         }
+
+        Log::info('Subscription renewed', [
+            'user_id' => $user->id,
+            'subscription_id' => $subscription->id,
+            'order_id' => $order->id,
+            'period_end' => $end->toIso8601String(),
+        ]);
     }
 
     /**

@@ -873,10 +873,21 @@
                         Payment status:
                         <span class="font-semibold text-secondary-900 capitalize">{{ user.subscription_status }}</span>
                       </p>
-                      <p v-if="user?.latestSubscription?.next_billing_date && user?.subscription_plan !== 'free'" class="flex items-center gap-2">
+                      <p
+                        v-if="scheduledEnd"
+                        class="flex items-start gap-2 rounded-lg border border-warning-300 bg-warning-50 px-3 py-2 text-warning-900"
+                      >
+                        <Icon name="heroicons:exclamation-triangle" class="mt-0.5 h-4 w-4 flex-shrink-0 text-warning-600" />
+                        <span>
+                          Cancelled. Your plan ends on <strong>{{ formatDate(scheduledEnd) }}</strong>,
+                          then your cards and profile move to the Free plan.
+                        </span>
+                      </p>
+                      <p v-if="!scheduledEnd && user?.latestSubscription?.next_billing_date && user?.subscription_plan !== 'free'" class="flex items-center gap-2">
                         <Icon name="heroicons:arrow-path" class="h-4 w-4 text-secondary-400" />
-                        Next automatic bill:
+                        Renew by:
                         <strong class="text-secondary-900">{{ formatDate(user.latestSubscription.next_billing_date) }}</strong>
+                        <span class="text-secondary-500">(not charged automatically)</span>
                       </p>
                     </div>
                   </div>
@@ -989,8 +1000,25 @@
                     <Icon name="heroicons:document-text" class="h-4 w-4 mr-2" />
                     View Invoices
                   </button>
+                  <!-- Plans are renewed by the customer (no automatic charge). -->
+                  <NuxtLink
+                    v-if="['basic', 'premium'].includes(user?.subscription_plan)"
+                    to="/UserDashboard/Renew"
+                    :class="user?.subscription_active ? 'btn btn-outline' : 'btn btn-primary'"
+                  >
+                    <Icon name="heroicons:arrow-path" class="h-4 w-4 mr-2" />
+                    Renew plan
+                  </NuxtLink>
                   <button
-                    v-if="user?.subscription_plan !== 'free'"
+                    v-if="scheduledEnd"
+                    @click="resumeSubscription"
+                    class="btn btn-primary"
+                  >
+                    <Icon name="heroicons:arrow-uturn-left" class="h-4 w-4 mr-2" />
+                    Keep subscription
+                  </button>
+                  <button
+                    v-else-if="user?.subscription_plan !== 'free' && user?.subscription_active"
                     @click="cancelSubscription"
                     class="btn btn-outline text-error-600 border-error-300 hover:bg-error-50"
                   >
@@ -2216,8 +2244,37 @@ const getSubscriptionFeatures = (plan) => {
   return [];
 };
 
+// The active subscription row (GET /subscriptions/active): its cancelled_at is
+// set when the customer cancelled at period end and it has not ended yet.
+const activeSubscription = ref(null);
+const scheduledEnd = computed(() => {
+  const at = activeSubscription.value?.cancelled_at;
+  return at && new Date(at) > new Date() ? at : null;
+});
+const loadActiveSubscription = async () => {
+  try {
+    const { $api } = useNuxtApp();
+    const response = await $api.get("/subscriptions/active");
+    activeSubscription.value = response?.subscription || null;
+  } catch (error) {
+    console.error("Error loading subscription:", error);
+  }
+};
+
+const resumeSubscription = async () => {
+  try {
+    const { $api } = useNuxtApp();
+    const response = await $api.post("/subscription/resume");
+    showSuccess(response?.message || "Your subscription will continue");
+    await Promise.all([loadActiveSubscription(), authStore.fetchProfile()]);
+  } catch (error) {
+    showError(error.data?.message || "Could not keep your subscription");
+    await loadActiveSubscription();
+  }
+};
+
 const cancelSubscription = async () => {
-  if (!(await askConfirm({ title: "Cancel your subscription?", message: "Your plan stays active until the end of the current paid period, then it will not renew.", confirmLabel: "Cancel subscription", cancelLabel: "Keep subscription", tone: "danger" }))) return;
+  if (!(await askConfirm({ title: "Cancel your subscription?", message: "Your plan stays active until the end of the current paid period. After that it ends, and your cards and profile move to the Free plan and its limits.", confirmLabel: "Cancel subscription", cancelLabel: "Keep subscription", tone: "danger" }))) return;
 
   try {
     const { $api } = useNuxtApp();
@@ -2226,9 +2283,9 @@ const cancelSubscription = async () => {
     const response = await $api.post("/subscription/cancel");
     
     if (response.success) {
-      showSuccess("Subscription cancelled successfully");
+      showSuccess(response.message || "Subscription cancelled");
       // Refresh user data
-      await authStore.fetchProfile();
+      await Promise.all([loadActiveSubscription(), authStore.fetchProfile()]);
     } else {
       showError(response.message || "Failed to cancel subscription");
     }
@@ -2400,6 +2457,8 @@ const confirmUnlinkAccount = async (provider) => {
 
 // Lifecycle
 onMounted(async () => {
+  void loadActiveSubscription();
+
   // Initialize form with user data
   if (user.value) {
     personalInfoForm.value = {

@@ -59,6 +59,39 @@ class NotificationService
             'icon' => '📧',
             'priority' => 'normal',
         ],
+        // Subscription lifecycle. Plans are renewed by the customer (there is no
+        // automatic charge), so these say when the plan ends and how to renew.
+        // High priority, so each one is also e-mailed.
+        'subscription_ending' => [
+            'title' => 'Your {plan} plan ends in {days} day(s)',
+            'message' => 'Your {plan} plan ends on {date}. Renew before then to keep it. Otherwise your cards and profile move to the Free plan and its limits.',
+            'icon' => '⏳',
+            'priority' => 'high',
+        ],
+        'subscription_ending_cancelled' => [
+            'title' => 'Your {plan} plan ends in {days} day(s)',
+            'message' => 'You cancelled your {plan} plan, so it ends on {date}. After that your cards and profile move to the Free plan. Changed your mind? Keep your subscription in Settings.',
+            'icon' => '⏳',
+            'priority' => 'high',
+        ],
+        'subscription_payment_due' => [
+            'title' => 'Your {plan} plan has ended',
+            'message' => 'Your {plan} plan ended on {date}. Renew now to keep it. If it is not renewed, your cards and profile move to the Free plan.',
+            'icon' => '⚠️',
+            'priority' => 'urgent',
+        ],
+        'subscription_ended' => [
+            'title' => 'Your cards are now on the Free plan',
+            'message' => 'Your {plan} plan has ended, so your cards and profile moved to the Free plan. Renew any time to get your {plan} features back.',
+            'icon' => 'ℹ️',
+            'priority' => 'high',
+        ],
+        'subscription_renewed' => [
+            'title' => 'Your {plan} plan is renewed',
+            'message' => 'Thank you! Your {plan} plan is renewed until {date}.',
+            'icon' => '✅',
+            'priority' => 'high',
+        ],
         'subscription_upgrade' => [
             'title' => 'Subscription Upgraded',
             'message' => 'Your subscription has been upgraded to {plan}. Enjoy premium features!',
@@ -281,7 +314,12 @@ class NotificationService
         try {
             $body = $message;
             if (!empty($data['action_url'])) {
-                $body .= "\n\n" . $data['action_url'];
+                // In-app links are app paths; an e-mail needs the full address.
+                $url = (string) $data['action_url'];
+                if (str_starts_with($url, '/')) {
+                    $url = rtrim((string) config('app.frontend_url'), '/') . $url;
+                }
+                $body .= "\n\n" . $url;
             }
 
             \Illuminate\Support\Facades\Mail::raw($body, function ($mail) use ($user, $title) {

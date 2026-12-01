@@ -66,7 +66,19 @@ class DunningRetryProcess extends Command
                     if ($sub->status !== 'suspended') {
                         DB::transaction(function () use ($sub, $dryRun, &$movedToSuspended) {
                             if (!$dryRun) {
+                                // Suspended = no longer paid: the cards drop to Free.
                                 $sub->suspend();
+                                if ($sub->user) {
+                                    try {
+                                        app(\App\Services\NotificationService::class)->create($sub->user, 'subscription_ended', [
+                                            'plan' => ucfirst((string) $sub->plan_type),
+                                            'action_url' => '/UserDashboard/Renew',
+                                            'action_text' => 'Renew',
+                                        ]);
+                                    } catch (\Throwable $e) {
+                                        Log::warning('Plan-ended notification failed', ['subscription_id' => $sub->id, 'e' => $e->getMessage()]);
+                                    }
+                                }
                             }
                             $movedToSuspended++;
                         });

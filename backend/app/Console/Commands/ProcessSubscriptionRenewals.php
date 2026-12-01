@@ -38,7 +38,7 @@ class ProcessSubscriptionRenewals extends Command
 
         foreach ($due as $subscription) {
             try {
-                DB::transaction(function () use ($subscription, $dryRun, &$countPaid, &$countPastDue) {
+                DB::transaction(function () use ($subscription, $dryRun, &$countProcessed, &$countPaid, &$countPastDue) {
                     $countProcessed++;
                     $nextBilling = $subscription->next_billing_date;
                     $periodStart = $nextBilling ?? now();
@@ -55,7 +55,11 @@ class ProcessSubscriptionRenewals extends Command
                         'payment_method_id' => $subscription->payment_method_id,
                         'provider' => $subscription->provider,
                         'type' => 'subscription_renewal',
+                        // Required column; an automatic renewal would charge a saved card.
+                        'payment_rail' => 'card',
                         'amount' => $subscription->amount,
+                        'fee' => 0,
+                        'net_amount' => $subscription->amount,
                         'currency' => $subscription->currency ?? 'MYR',
                         'status' => 'pending',
                         'description' => "Renewal {$subscription->plan_name} - {$periodStart->toDateString()} to {$periodEnd->toDateString()}",
@@ -94,6 +98,21 @@ class ProcessSubscriptionRenewals extends Command
                         if (!$dryRun) {
                             $txn->update(['status' => 'failed']);
                             $subscription->update(['status' => 'past_due']);
+
+                            // Nothing is charged automatically, so tell the
+                            // customer the plan ended and how to renew it.
+                            if ($subscription->user) {
+                                try {
+                                    app(\App\Services\NotificationService::class)->create($subscription->user, 'subscription_payment_due', [
+                                        'plan' => ucfirst((string) $subscription->plan_type),
+                                        'date' => ($nextBilling ?? now())->toFormattedDateString(),
+                                        'action_url' => '/UserDashboard/Renew',
+                                        'action_text' => 'Renew now',
+                                    ]);
+                                } catch (\Throwable $e) {
+                                    Log::warning('Plan-ended notification failed', ['subscription_id' => $subscription->id, 'e' => $e->getMessage()]);
+                                }
+                            }
                             try {
                                 $subscription->dunningLogs()->create([
                                     'user_id' => $subscription->user_id,

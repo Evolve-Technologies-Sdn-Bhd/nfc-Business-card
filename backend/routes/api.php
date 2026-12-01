@@ -231,6 +231,8 @@ Route::middleware(['auth:sanctum', EnsureEmailIsVerifiedWithGrace::class])->grou
     });
     // Convenience alias used by the dashboard: cancel my active subscription.
     Route::post('/subscription/cancel', [SubscriptionController::class, 'cancelActive']);
+    // Undo a cancel-at-period-end before the subscription ends.
+    Route::post('/subscription/resume', [SubscriptionController::class, 'resumeActive']);
 
     // Business Team Members (for profile builder)
     Route::get('/business/team-members', [ProfileController::class, 'getBusinessTeamMembers']);
@@ -324,6 +326,8 @@ Route::middleware(['auth:sanctum', EnsureEmailIsVerifiedWithGrace::class])->grou
         Route::post('/initiate', [PaymentController::class, 'initiatePayment']);
         // What buying a plan means for this account (extra card / upgrade / downgrade).
         Route::get('/plan-change', [PaymentController::class, 'planChange']);
+        // Price and new end date for renewing the account's own plan.
+        Route::get('/renewal', [PaymentController::class, 'renewalQuote']);
         Route::post('/confirm/{transactionId}', [PaymentController::class, 'confirmPayment']);
         Route::get('/transactions', [PaymentController::class, 'getTransactionHistory']);
         Route::get('/transactions/{transactionId}', [PaymentController::class, 'getTransaction']);

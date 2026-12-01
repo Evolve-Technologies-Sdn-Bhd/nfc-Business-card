@@ -351,13 +351,23 @@ class SubscriptionController extends Controller
 
             $immediate = $request->boolean('immediate') || $request->boolean('cancel_immediately');
 
+            if (!$immediate && $subscription->cancelled_at) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Your subscription is already set to end on ' . $subscription->cancelled_at->toFormattedDateString() . '.',
+                ], 409);
+            }
+
             if ($immediate) {
                 $subscription->cancel($request->reason);
                 $user->update(['subscription_active' => false]);
             } else {
-                // Cancel at end of the current billing period.
+                // Cancel at end of the current billing period;
+                // subscriptions:end-cancelled ends it on that date.
                 $subscription->update([
-                    'cancelled_at' => $subscription->current_period_end,
+                    'cancelled_at' => $subscription->current_period_end
+                        ?? $subscription->next_billing_date
+                        ?? now(),
                     'cancellation_reason' => $request->reason,
                 ]);
             }
@@ -390,6 +400,39 @@ class SubscriptionController extends Controller
                 'message' => 'Failed to cancel subscription',
             ], 500);
         }
+    }
+
+    /**
+     * Undo a cancel-at-period-end before that date: the subscription carries
+     * on as if it had never been cancelled.
+     */
+    public function resumeActive(Request $request)
+    {
+        $subscription = Subscription::where('user_id', $request->user()->id)
+            ->whereIn('status', ['active', 'past_due'])
+            ->whereNotNull('cancelled_at')
+            ->where('cancelled_at', '>', now())
+            ->latest()
+            ->first();
+
+        if (!$subscription) {
+            return response()->json([
+                'success' => false,
+                'message' => 'There is no scheduled cancellation to undo.',
+            ], 404);
+        }
+
+        $subscription->update(['cancelled_at' => null, 'cancellation_reason' => null]);
+
+        Log::info('Subscription cancellation undone', [
+            'subscription_id' => $subscription->subscription_id,
+            'user_id' => $subscription->user_id,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Your subscription will continue.',
+        ]);
     }
 
     /**
