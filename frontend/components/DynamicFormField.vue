@@ -428,7 +428,8 @@ const telError = computed(() => {
 const formatCount = (n) => new Intl.NumberFormat().format(n || 0);
 
 // Personal biography limit by plan (mirrors NfcCardController::BIO_LIMITS).
-const BIO_LIMITS = { basic: 1000, premium: 1000 };
+// Free keeps the 300 it always had at save time; Business has no limit.
+const BIO_LIMITS = { free: 300, basic: 1000, premium: 1000 };
 const isBioField = (field) => {
   const key = field.field_key?.toLowerCase() || '';
   return key.includes('bio') || key.includes('biography') || key.includes('about');
@@ -545,8 +546,7 @@ const shouldShowField = computed(() => {
 
 // Textarea character limit helpers
 const getTextareaMaxLength = (field) => {
-  // Bio/About fields: 1,000 characters on Basic and Premium; Free and
-  // Business keep their previous behaviour (no practical limit).
+  // Bio/About fields: plan limit from BIO_LIMITS; Business has no practical limit.
   if (isBioField(field)) {
     return BIO_LIMITS[props.userPlan] || 10000;
   }

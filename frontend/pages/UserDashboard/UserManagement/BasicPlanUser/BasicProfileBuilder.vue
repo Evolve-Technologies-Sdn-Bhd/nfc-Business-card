@@ -2017,7 +2017,6 @@ const BASIC_PLAN_RESTRICTED_FIELDS = [
 // BASIC PLAN QUANTITY LIMITS
 const BASIC_MAX_SERVICES = 3;        // Maximum 3 services
 const BASIC_MAX_SOCIAL_LINKS = 2;    // Maximum 2 social media links
-const BASIC_MAX_BIO_LENGTH = 250;    // Bio limited to 250 characters
 
 // ============================================================
 // CLIENT-SIDE DESIGN LIBRARY (OVERRIDES DB — ensures full previews)
@@ -4070,11 +4069,9 @@ const saveProfile = async () => {
   // BASIC PLAN QUANTITY LIMITS VALIDATION
   // ========================================
   
-  // Validate bio length (300 char max for Basic)
-  if (profileData.bio && profileData.bio.length > 300) {
-    $toast.error(`Bio exceeds 300 character limit for Basic plan. Please shorten or upgrade to Premium.`);
-    return;
-  }
+  // Biography length: enforced by the field itself (live counter + maxlength)
+  // and by the API (NfcCardController::BIO_LIMITS), which keeps a longer bio
+  // saved before the limit and returns the message shown here on save.
 
   // Validate services count (3 max for Basic)
   if (profileData.services && profileData.services.length > BASIC_MAX_SERVICES) {

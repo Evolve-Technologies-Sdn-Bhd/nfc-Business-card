@@ -59,12 +59,23 @@ it('keeps an existing longer biography when it is saved unchanged', function () 
     expect(mb_strlen($card->landingPage()->first()->bio))->toBe(1500);
 });
 
-it('does not limit Free or Business biographies', function (string $plan) {
-    [$user, $card] = pfvCard($plan);
+it('keeps the 300 character biography limit on Free', function () {
+    [$user, $card] = pfvCard('free');
+    $this->actingAs($user, 'sanctum')
+        ->putJson("/api/nfc-cards/{$card->id}/landing-page", ['bio' => str_repeat('c', 300)])
+        ->assertOk();
+    $this->actingAs($user, 'sanctum')
+        ->putJson("/api/nfc-cards/{$card->id}/landing-page", ['bio' => str_repeat('c', 301)])
+        ->assertStatus(422)
+        ->assertJsonPath('errors.bio.0', fn ($m) => str_contains($m, '300'));
+});
+
+it('does not limit Business biographies', function () {
+    [$user, $card] = pfvCard('business');
     $this->actingAs($user, 'sanctum')
         ->putJson("/api/nfc-cards/{$card->id}/landing-page", ['bio' => str_repeat('c', 3000)])
         ->assertOk();
-})->with(['free', 'business']);
+});
 
 it('saves a local WhatsApp number and rejects free text', function () {
     [$user, $card] = pfvCard('premium');

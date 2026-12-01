@@ -1351,6 +1351,8 @@ class NfcCardController extends Controller
      */
     /** Personal biography character limits per plan (null = no limit). */
     public const BIO_LIMITS = [
+        // Free keeps the 300 its builder already enforced on save.
+        'free' => 300,
         'basic' => 1000,
         'premium' => 1000,
     ];
