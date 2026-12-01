@@ -741,9 +741,10 @@ class PaymentService
                 ];
             }
 
-            $refundUrl = ($this->config['sandbox'] ?? true)
-                ? 'https://sandbox.merchant.razer.com/RMS/API/refundAPI/index.php'
-                : 'https://api.merchant.razer.com/RMS/API/refundAPI/index.php';
+            $refundUrl = $this->config['refund_url']
+                ?? (($this->config['sandbox'] ?? true)
+                    ? 'https://sandbox-api.fiuu.com/RMS/API/refundAPI/index.php'
+                    : 'https://api.fiuu.com/RMS/API/refundAPI/index.php');
 
             $fields = [
                 'RefundType' => 'P', // Partial refund (also covers the full amount)
@@ -776,16 +777,23 @@ class PaymentService
                     'refund_id' => $body['RefundID'] ?? $body['refund_id'] ?? null,
                 ];
             }
-            if ($response->successful()) {
+            if (!empty($body)) {
+                // e.g. {"error_code":"PR001","error_desc":"Refund Type not found."}
+                $desc = $body['error_desc'] ?? $body['reason'] ?? null;
+                $code = $body['error_code'] ?? $body['StatCode'] ?? null;
+
                 return [
                     'success' => false,
-                    'error' => $body['reason'] ?? $body['StatCode'] ?? $body['error_desc'] ?? ('Status ' . ($status ?: 'missing')),
+                    'error' => trim(($code ? "{$code}: " : '') . ($desc ?? ('Status ' . ($status ?: 'missing')))),
                 ];
             }
 
+            // Not JSON (an HTML error page from the gateway): keep it readable.
+            $text = trim(preg_replace('/\s+/', ' ', strip_tags($response->body())));
+
             return [
                 'success' => false,
-                'error' => $response->body(),
+                'error' => 'Fiuu returned HTTP ' . $response->status() . ': ' . mb_substr($text !== '' ? $text : 'empty response', 0, 300),
             ];
 
         } catch (Exception $e) {

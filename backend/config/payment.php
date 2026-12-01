@@ -118,6 +118,12 @@ return [
             'verify_key' => env('FIUU_VERIFY_KEY'),
             'secret_key' => env('FIUU_SECRET_KEY'),
             'sandbox' => env('FIUU_SANDBOX', true),
+            // Refund API (docs.fiuu.dev → Advanced Full/Partial Refund). The old
+            // *.merchant.razer.com hosts no longer resolve. Override with
+            // FIUU_REFUND_URL if Fiuu gives you a different endpoint.
+            'refund_url' => env('FIUU_REFUND_URL', env('FIUU_SANDBOX', true)
+                ? 'https://sandbox-api.fiuu.com/RMS/API/refundAPI/index.php'
+                : 'https://api.fiuu.com/RMS/API/refundAPI/index.php'),
             'api_url' => env('FIUU_SANDBOX', true)
                 ? 'https://sandbox.merchant.razer.com/RMS/API/Direct/1.0.0/'
                 : 'https://payment.ipay88.com.my/epayment/entry.asp',
