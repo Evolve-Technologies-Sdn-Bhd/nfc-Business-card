@@ -1509,8 +1509,8 @@
                   <div>
                     <p class="admin-form-section-title">Public profile URL</p>
                     <p class="admin-form-section-desc">
-                      Copy this URL and encode / write it into the physical NFC
-                      tag chip.
+                      Write this permanent link to the NFC chip. It keeps working if the owner
+                      renames their profile, and each tap is counted. Test it, then lock the chip.
                     </p>
                   </div>
                   <AdminStatusBadge tone="brass" label="For NFC encoding" />
@@ -1545,6 +1545,43 @@
                     />
                     Test URL
                   </button>
+                </div>
+              </div>
+
+              <!-- QR code link (printed cards, flyers, standees) -->
+              <div v-if="getCardQrUrl(selectedCard)" class="admin-form-section mt-6">
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p class="admin-form-section-title">QR code link</p>
+                    <p class="admin-form-section-desc">
+                      Same permanent link, counted as a QR scan instead of a tap. Card printing
+                      fills it in automatically for the "Profile QR code" element; copy it for
+                      flyers or standees.
+                    </p>
+                  </div>
+                  <AdminStatusBadge tone="info" label="For QR code" />
+                </div>
+                <div class="mt-3 flex items-start gap-3">
+                  <img
+                    :src="qrImageUrl(getCardQrUrl(selectedCard), { size: 240 })"
+                    alt="QR code for this card"
+                    class="h-24 w-24 shrink-0 rounded border border-secondary-200 bg-white p-1"
+                  />
+                  <div class="flex min-w-0 flex-1 items-stretch gap-2">
+                    <input
+                      :value="getCardQrUrl(selectedCard)"
+                      readonly
+                      class="admin-field flex-1 font-mono text-caption"
+                    />
+                    <button
+                      type="button"
+                      class="admin-btn admin-btn--outline admin-btn--icon shrink-0"
+                      title="Copy QR link to clipboard"
+                      @click="copyToClipboard(getCardQrUrl(selectedCard))"
+                    >
+                      <Icon name="heroicons:document-duplicate" class="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1686,6 +1723,7 @@
 
 <script setup>
 import { cardFacts, printCardRecords } from "~/utils/nfcCardPrint";
+import { qrImageUrl } from "~/utils/cardDesign";
 
 definePageMeta({
   layout: "admin-management",
@@ -2480,6 +2518,13 @@ const getCardNfcUrl = (card) => {
   if (card?.tap_url && process.client) return `${window.location.origin}${card.tap_url}`;
   const url = getCardPublicProfileUrl(card, true);
   return url ? `${url}${url.includes("?") ? "&" : "?"}src=nfc` : "";
+};
+
+// Link a printed QR opens: permanent /t/{code}?via=qr (counted as a QR scan).
+const getCardQrUrl = (card) => {
+  if (card?.tap_url && process.client) return `${window.location.origin}${card.tap_url}?via=qr`;
+  const url = getCardPublicProfileUrl(card, true);
+  return url ? `${url}${url.includes("?") ? "&" : "?"}src=qr` : "";
 };
 
 const copyToClipboard = async (text) => {

@@ -108,14 +108,15 @@ class ProfileEventController extends Controller
         return response()->json(['success' => true, 'tracked' => !empty($recorded), 'events' => $recorded]);
     }
 
-    /** Keep the physical tag's own counters in step with real taps. */
     /**
-     * POST /api/tap/{code} — the NFC chip opens /t/{code}; the page calls this.
+     * POST /api/tap/{code} — the card's permanent link /t/{code}.
      *
-     * The tap is counted here on the server (one per visitor per 10 minutes,
-     * never the card owner's own taps), then the visitor is sent to the
-     * card's current profile. The code never changes when the owner renames
-     * their profile, so a locked chip keeps working.
+     * The NFC chip opens /t/{code}; the printed QR code opens /t/{code}?via=qr
+     * (sent here as via=qr), so taps and scans stay separate metrics. The
+     * arrival is counted here on the server (one per visitor per 10 minutes,
+     * never the card owner's own), then the visitor is sent to the card's
+     * current profile. The code never changes when the owner renames their
+     * profile, so a locked chip or printed QR keeps working.
      */
     public function tap(Request $request, string $code)
     {
@@ -129,10 +130,13 @@ class ProfileEventController extends Controller
             return response()->json(['success' => false, 'reason' => 'inactive', 'message' => 'This card is not active right now.'], 410);
         }
 
+        $viaQr = strtolower((string) $request->input('via')) === 'qr';
         $counted = false;
         if (!$this->isOwner($card)) {
-            $counted = (bool) $this->tracker->record($card, 'nfc_tap', $request, ['source' => 'nfc']);
-            if ($counted) {
+            $counted = $viaQr
+                ? (bool) $this->tracker->record($card, 'qr_scan', $request, ['source' => 'qr'])
+                : (bool) $this->tracker->record($card, 'nfc_tap', $request, ['source' => 'nfc']);
+            if ($counted && !$viaQr) {
                 $this->touchTag($card);
             }
         }
@@ -140,6 +144,7 @@ class ProfileEventController extends Controller
         return response()->json([
             'success' => true,
             'counted' => $counted,
+            'via' => $viaQr ? 'qr' : 'nfc',
             'profile_path' => $card->public_url,
         ]);
     }
@@ -152,6 +157,7 @@ class ProfileEventController extends Controller
         return $viewer && (int) $viewer->id === (int) $card->user_id;
     }
 
+    /** Keep the physical tag's own counters in step with real taps. */
     private function touchTag(NfcCard $card): void
     {
         $tag = $card->nfcTag;

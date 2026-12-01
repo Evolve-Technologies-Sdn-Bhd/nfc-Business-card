@@ -58,6 +58,8 @@ export function cardRow(card, profileUrl) {
       'Card number': card.card_number || '',
       // Written to the chip: the permanent /t/{code} link (counted as a tap).
       'NFC URL (encode)': chipUrl(card, profileUrl),
+      // Printed QR / flyers: same permanent link, counted as a QR scan.
+      'QR URL': cardQrUrl(card, profileUrl(card)),
       Status: STATUS_LABELS[card.status] || card.status || '',
       'Card owner': card.card_owner || '',
       'Account email': card.user?.email || '',
@@ -126,7 +128,7 @@ export async function exportExcel(rows) {
 const PRINT_PX_PER_MM = 24; // ≈ 600 dpi
 const PROOF_PX_PER_MM = 10;
 
-async function faceCanvas(design, side, pxPerMm, loadImg, profileUrl = "") {
+async function faceCanvas(design, side, pxPerMm, loadImg, qrUrl = "") {
   if (!design) return null;
   const size = cardSizeOf(design);
   const url = side === 'back' ? design.back_image_url : design.front_image_url;
@@ -137,8 +139,8 @@ async function faceCanvas(design, side, pxPerMm, loadImg, profileUrl = "") {
   const layout = side === 'back' ? design.back_layout : design.front_layout;
   const hasLayout = Array.isArray(parse(layout)) && parse(layout).length;
   if (!url && !hasLayout) return null;
-  // A profile QR on the card encodes this card's own public profile (?src=qr counts scans).
-  const data = { ...(design.data || {}), profile_url: profileUrl ? withQrSource(profileUrl) : "" };
+  // A profile QR on the card encodes this card's own permanent link (counted as a QR scan).
+  const data = { ...(design.data || {}), profile_url: qrUrl };
   return renderCardFace({ background: url, layout: parse(layout), data, size, pxPerMm, loadImg });
 }
 
@@ -152,7 +154,12 @@ function withSource(url, src) {
   if (!url) return url;
   return `${url}${url.includes("?") ? "&" : "?"}src=${src}`;
 }
-const withQrSource = (url) => withSource(url, "qr");
+// URL a printed QR opens: permanent /t/{code}?via=qr (survives profile
+// renames, counted as a QR scan), else profile URL + ?src=qr.
+export function cardQrUrl(card, profileUrl = "") {
+  if (card?.tap_url && typeof window !== "undefined") return `${window.location.origin}${card.tap_url}?via=qr`;
+  return profileUrl ? withSource(profileUrl, "qr") : "";
+}
 
 function truncate(doc, text, maxW) {
   let t = String(text ?? '');
@@ -236,7 +243,7 @@ async function printPages(doc, rows, loadImg, onProgress) {
     if (!r.design) continue;
     const size = cardSizeOf(r.design);
     for (const side of ['front', 'back']) {
-      const canvas = await faceCanvas(r.design, side, PRINT_PX_PER_MM, loadImg, r.url);
+      const canvas = await faceCanvas(r.design, side, PRINT_PX_PER_MM, loadImg, cardQrUrl(r.card, r.url));
       if (!canvas) continue;
       doc.addPage([size.w, size.h], 'landscape');
       doc.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, size.w, size.h, undefined, 'FAST');
@@ -273,7 +280,7 @@ async function proofPages(doc, rows, loadImg, onProgress) {
     const top = y + 7;
     let x = left;
     for (const side of ['front', 'back']) {
-      const canvas = await faceCanvas(r.design, side, PROOF_PX_PER_MM, loadImg, r.url);
+      const canvas = await faceCanvas(r.design, side, PROOF_PX_PER_MM, loadImg, cardQrUrl(r.card, r.url));
       doc.setDrawColor(215, 207, 191);
       if (canvas) doc.addImage(canvas.toDataURL('image/jpeg', 0.9), 'JPEG', x, top, faceW, faceH, undefined, 'FAST');
       else {

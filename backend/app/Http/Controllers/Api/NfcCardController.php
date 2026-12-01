@@ -1041,6 +1041,8 @@ class NfcCardController extends Controller
         return response()->json([
             'success' => true,
             'landing_page' => $landingPage,
+            // Permanent card link; the profile's QR code points at it (?via=qr).
+            'tap_url' => $nfcCard->tap_url,
             'show_nfcgo_branding' => $this->shouldShowNfcgoBranding($nfcCard, $landingPage),
             'effective_features' => $this->effectiveFeatures($nfcCard, $landingPage),
             'videos' => $this->profileVideos($nfcCard, $landingPage),
