@@ -1394,11 +1394,13 @@
                 class="user-text"
                 v-if="profile.bio && isFieldVisible('profileAchievements', 'bio')"
                 :style="{
-                  color: responsive.textPrimary,
-                  lineHeight: '1.8',
+                  // Same body-text style as the company description.
+                  color: responsive.textMuted,
+                  lineHeight: '1.6',
                   overflowWrap: 'break-word',
+                  wordBreak: 'break-word',
                   fontSize: responsive.bodySize,
-                  marginBottom: stats.length > 0 ? (isMobile ? '20px' : '30px') : '0',
+                  marginBottom: stats.length > 0 ? (isMobile ? '20px' : '30px') : '12px',
                 }"
                 v-html="formatUserText(profile.bio)"
               />
