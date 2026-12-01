@@ -17,6 +17,7 @@ class NfcCard extends Model
         'card_id',
         'card_number',
         'nfc_card_id',
+        'tap_code',
         'activation_code',
         'transaction_id',
         'card_template_id',
@@ -62,7 +63,7 @@ class NfcCard extends Model
         'is_digital' => 'boolean',
     ];
 
-    protected $appends = ['card_number', 'public_url', 'status_label', 'status_badge_class', 'can_access_profile_builder', 'timeline'];
+    protected $appends = ['card_number', 'public_url', 'tap_url', 'status_label', 'status_badge_class', 'can_access_profile_builder', 'timeline'];
 
     protected static function boot()
     {
@@ -72,6 +73,10 @@ class NfcCard extends Model
         static::creating(function ($nfcCard) {
             if (empty($nfcCard->attributes['card_id'])) {
                 $nfcCard->card_id = 'CARD-' . strtoupper(Str::random(8));
+            }
+            // Permanent short code for the URL written on the NFC chip.
+            if (empty($nfcCard->attributes['tap_code'])) {
+                $nfcCard->attributes['tap_code'] = self::generateTapCode();
             }
             if (empty($nfcCard->attributes['activation_code'])) {
                 $nfcCard->attributes['activation_code'] = self::generateActivationCode();
@@ -92,6 +97,32 @@ class NfcCard extends Model
      * code can be read from a printed card without confusion. Retries until the
      * generated code is not already taken by another card.
      */
+    /**
+     * Unique 7-character code for /t/{code}: no 0/O/1/I/L so it can be read
+     * aloud or typed from a card without mistakes (31^7 ≈ 27 billion codes).
+     */
+    public static function generateTapCode(int $length = 7): string
+    {
+        $alphabet = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+        for ($attempt = 0; $attempt < 25; $attempt++) {
+            $code = '';
+            for ($i = 0; $i < $length; $i++) {
+                $code .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+            }
+            if (!self::where('tap_code', $code)->exists()) {
+                return $code;
+            }
+        }
+
+        return self::generateTapCode($length + 1);
+    }
+
+    /** Relative URL written on the NFC chip; never changes for the card. */
+    public function getTapUrlAttribute(): ?string
+    {
+        return !empty($this->attributes['tap_code']) ? '/t/' . $this->attributes['tap_code'] : null;
+    }
+
     public static function generateActivationCode(int $length = 10): string
     {
         $alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';

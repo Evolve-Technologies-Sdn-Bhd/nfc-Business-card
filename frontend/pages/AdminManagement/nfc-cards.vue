@@ -1037,7 +1037,7 @@
                     <div>
                       <p class="admin-form-section-title">Public profile URL</p>
                       <p class="admin-form-section-desc">
-                        Copy this URL and encode it into the NFC tag chip.
+                        Write this permanent link to the NFC chip. It keeps working if the owner renames their profile, and each tap is counted. Test it, then lock the chip.
                       </p>
                     </div>
                     <AdminStatusBadge tone="brass" label="For NFC encoding" />
@@ -2475,6 +2475,9 @@ const getCardPublicProfileUrl = (card, absolute = false) => {
 // URL to write onto the NFC chip. ?src=nfc lets the profile page count the
 // visit as an NFC tap (the marker is removed from the address bar on arrival).
 const getCardNfcUrl = (card) => {
+  // Permanent short link (/t/{code}): survives profile renames and is counted
+  // as an NFC tap on the server. Older cards without a code fall back to ?src=nfc.
+  if (card?.tap_url && process.client) return `${window.location.origin}${card.tap_url}`;
   const url = getCardPublicProfileUrl(card, true);
   return url ? `${url}${url.includes("?") ? "&" : "?"}src=nfc` : "";
 };

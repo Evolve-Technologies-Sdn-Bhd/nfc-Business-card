@@ -40,15 +40,32 @@ export const useProfileAnalytics = () => {
     // (sendBeacon cannot send JSON to the API's separate origin.)
     fetch(endpoint(), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: authHeaders(),
       body,
       keepalive: true,
     }).catch(() => {});
   };
 
+  // The signed-in owner's own visits are not counted, so send their token
+  // when there is one (the server ignores it for everyone else).
+  const authHeaders = () => {
+    const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
+    try {
+      const token = useCookie('auth-token').value;
+      if (token) headers.Authorization = `Bearer ${token}`;
+    } catch (_) {
+      /* no cookie access */
+    }
+    return headers;
+  };
+
+  const rawSource = () => String(route.query.src || route.query.via || '').toLowerCase();
+  // /t/{code} already counted the tap on the server and hands over with src=tapped.
+  const arrivalAlreadyRecorded = () => rawSource() === 'tapped';
+
   const arrivalSource = () => {
-    const src = String(route.query.src || route.query.via || '').toLowerCase();
-    if (src === 'nfc' || src === 'tap') return 'nfc';
+    const src = rawSource();
+    if (src === 'nfc' || src === 'tap' || src === 'tapped') return 'nfc';
     if (src === 'qr') return 'qr';
     try {
       const ref = document.referrer ? new URL(document.referrer) : null;
@@ -131,9 +148,10 @@ export const useProfileAnalytics = () => {
     websiteKey = website ? urlKey(website) : null;
     disabled = Boolean(preview);
     const source = arrivalSource();
+    const arrivalRecorded = arrivalAlreadyRecorded();
     stripArrivalMarker();
     if (!disabled) {
-      send({ event: 'profile_view', source, referrer: document.referrer || undefined });
+      send({ event: 'profile_view', source, arrival_recorded: arrivalRecorded || undefined, referrer: document.referrer || undefined });
     }
     if (!listener) {
       listener = onDocumentClick;

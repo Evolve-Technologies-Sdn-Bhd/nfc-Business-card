@@ -12,9 +12,11 @@
       {{ field.help_text }}
     </p>
 
-    <!-- Text Input -->
+    <!-- Text Input (input + its error share one branch of the v-if chain:
+         a separate v-if element here would break the chain and render the
+         fallback input under every field) -->
+    <template v-if="field.field_type === 'text' || field.field_type === 'email' || field.field_type === 'tel' || field.field_type === 'url'">
     <input
-      v-if="field.field_type === 'text' || field.field_type === 'email' || field.field_type === 'tel' || field.field_type === 'url'"
       :type="field.field_type"
       v-model="modelValue[field.field_key]"
       :placeholder="field.placeholder"
@@ -29,6 +31,7 @@
       @blur="telTouched = true"
     />
     <p v-if="telError" class="text-caption text-error-600">{{ telError }}</p>
+    </template>
 
     <!-- Textarea -->
     <div v-else-if="field.field_type === 'textarea'" class="space-y-1">

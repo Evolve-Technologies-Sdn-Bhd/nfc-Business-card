@@ -1732,13 +1732,14 @@
                 <div
                   class="user-text"
                   :style="{
-                    color: responsive.textPrimary,
-                    lineHeight: 1.72,
+                    // Same body-text style as the company description, so
+                    // owner-written paragraphs look the same in every section.
+                    color: responsive.textMuted,
+                    fontSize: responsive.bodySize,
+                    lineHeight: '1.6',
+                    marginBottom: '12px',
                     overflowWrap: 'break-word',
-                    fontSize: isMobile ? '17px' : '20px',
-                    fontWeight: 400,
-                    letterSpacing: '-0.005em',
-                    maxWidth: '66ch',
+                    wordBreak: 'break-word',
                   }"
                   v-html="formatUserText(profile.bio)"
                 />
