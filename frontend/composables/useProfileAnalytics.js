@@ -60,13 +60,14 @@ export const useProfileAnalytics = () => {
   };
 
   const rawSource = () => String(route.query.src || route.query.via || '').toLowerCase();
-  // /t/{code} already counted the tap on the server and hands over with src=tapped.
-  const arrivalAlreadyRecorded = () => rawSource() === 'tapped';
+  // /t/{code} already counted the tap (src=tapped) or QR scan (src=scanned)
+  // on the server before handing over.
+  const arrivalAlreadyRecorded = () => ['tapped', 'scanned'].includes(rawSource());
 
   const arrivalSource = () => {
     const src = rawSource();
     if (src === 'nfc' || src === 'tap' || src === 'tapped') return 'nfc';
-    if (src === 'qr') return 'qr';
+    if (src === 'qr' || src === 'scanned') return 'qr';
     try {
       const ref = document.referrer ? new URL(document.referrer) : null;
       if (ref && ref.host && ref.host !== window.location.host) return 'link';

@@ -4715,6 +4715,8 @@ const noProfileData = ref(false);  // New: when card exists but has no landing p
 const isPreviewMode = ref(false);
 // Visitor analytics (views with NFC/QR arrival, contact clicks, vCard, share).
 const profileAnalytics = useProfileAnalytics();
+// Permanent card link (/t/{code}) from the API; the QR code points at it.
+const cardTapUrl = ref('');
 let scrollTimeout = null;
 let resizeDebounce = null;
 
@@ -6325,6 +6327,7 @@ const loadProfileData = async () => {
 
     if (response.success && response.landing_page) {
       const data = response.landing_page;
+      cardTapUrl.value = response.tap_url || '';
       profileAnalytics.recordView(data.nfc_card_id, {
         preview: isPreviewMode.value,
         website: data.website_url || data.website || '',
@@ -6992,8 +6995,13 @@ const currentUrl = computed(() => {
   }
 });
 
-// The QR opens the profile with ?src=qr so scans are counted as QR scans.
+// The QR opens the card's permanent link (/t/{code}?via=qr): it survives
+// profile renames and is counted as a QR scan. Without one (preview, old
+// data) it falls back to this page with ?src=qr.
 const qrTargetUrl = computed(() => {
+  if (cardTapUrl.value && typeof window !== 'undefined') {
+    return `${window.location.origin}${cardTapUrl.value}?via=qr`;
+  }
   if (!currentUrl.value) return '';
   try {
     const url = new URL(currentUrl.value);

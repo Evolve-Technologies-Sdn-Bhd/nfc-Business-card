@@ -3,7 +3,8 @@
      for the card, so the chip keeps working when the owner renames their
      profile. The server counts the tap (POST /api/tap/{code}) and returns the
      card's current profile, which opens with src=tapped so the profile page
-     records the view without counting the tap twice. -->
+     records the view without counting the tap twice. The printed QR code
+     opens /t/{code}?via=qr and is counted as a QR scan instead (src=scanned). -->
 <template>
   <main class="tap-page">
     <div v-if="state === 'loading'" class="tap-card" role="status" aria-live="polite">
@@ -41,11 +42,12 @@ const open = async () => {
     return;
   }
   try {
-    const response = await $api.post(`/tap/${encodeURIComponent(code)}`);
+    const viaQr = String(route.query.via || "").toLowerCase() === "qr";
+    const response = await $api.post(`/tap/${encodeURIComponent(code)}`, viaQr ? { via: "qr" } : {});
     if (!response?.profile_path) throw new Error("No profile");
     // replace: the Back button should not return to this hand-off page.
     await navigateTo(
-      { path: response.profile_path, query: { src: "tapped" } },
+      { path: response.profile_path, query: { src: viaQr ? "scanned" : "tapped" } },
       { replace: true }
     );
   } catch (error) {

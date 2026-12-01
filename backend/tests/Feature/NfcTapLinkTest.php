@@ -79,3 +79,23 @@ it('explains unknown and inactive cards', function () {
     $this->postJson("/api/tap/{$card->tap_code}")->assertStatus(410)->assertJson(['reason' => 'inactive']);
     expect(Analytics::count())->toBe(0);
 });
+
+it('counts a printed QR scan as a QR scan, not an NFC tap', function () {
+    [, $card] = tlCard();
+    $ua = ['User-Agent' => 'Mozilla/5.0 (iPhone) Mobile'];
+
+    $this->withHeaders($ua)->postJson("/api/tap/{$card->tap_code}", ['via' => 'qr'])
+        ->assertOk()->assertJson(['counted' => true, 'via' => 'qr']);
+    $this->withHeaders($ua)->postJson('/api/profile-events', [
+        'card_id' => $card->id, 'event' => 'profile_view', 'source' => 'qr', 'arrival_recorded' => true,
+    ])->assertJson(['events' => ['profile_view']]);
+
+    expect(Analytics::where('action', 'qr_scan')->count())->toBe(1)
+        ->and(Analytics::where('action', 'nfc_tap')->count())->toBe(0)
+        ->and(Analytics::where('action', 'profile_view')->where('source', 'qr')->count())->toBe(1);
+});
+
+it('returns the permanent link on the public profile for its QR code', function () {
+    [, $card] = tlCard();
+    $this->getJson("/api/nfc-cards/{$card->id}/landing-page")->assertOk()->assertJsonPath('tap_url', '/t/' . $card->tap_code);
+});
