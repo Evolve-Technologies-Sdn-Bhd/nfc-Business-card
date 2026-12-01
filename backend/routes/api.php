@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\SettingsController;
 use App\Http\Controllers\Api\LinkController;
 use App\Http\Controllers\Api\NfcController;
 use App\Http\Controllers\Api\NfcCardController;
+use App\Http\Controllers\Api\CardCancellationController;
 use App\Http\Controllers\Api\AnalyticsController;
 use App\Http\Controllers\Api\OnboardingController;
 use App\Http\Controllers\Api\AdminController;
@@ -203,6 +204,9 @@ Route::middleware(['auth:sanctum', EnsureEmailIsVerifiedWithGrace::class])->grou
 
     // NFC Cards (Physical Cards Management)
     Route::get('/nfc-cards', [NfcCardController::class, 'index']);
+    // Cancel order / request refund per card (rules: CardCancellationPolicy). Before {nfcCard}.
+    Route::get('/nfc-cards/cancellation-options', [CardCancellationController::class, 'options']);
+    Route::post('/nfc-cards/{nfcCard}/cancel', [CardCancellationController::class, 'cancel'])->middleware('throttle:10,1');
     Route::get('/nfc-cards/{nfcCard}', [NfcCardController::class, 'show']);
     Route::post('/nfc-cards', [NfcCardController::class, 'store']);
     Route::put('/nfc-cards/{nfcCard}', [NfcCardController::class, 'update']);
@@ -318,6 +322,8 @@ Route::middleware(['auth:sanctum', EnsureEmailIsVerifiedWithGrace::class])->grou
         Route::get('/rails', [PaymentController::class, 'getPaymentRails']);
         Route::post('/calculate-fees', [PaymentController::class, 'calculateFees']);
         Route::post('/initiate', [PaymentController::class, 'initiatePayment']);
+        // What buying a plan means for this account (extra card / upgrade / downgrade).
+        Route::get('/plan-change', [PaymentController::class, 'planChange']);
         Route::post('/confirm/{transactionId}', [PaymentController::class, 'confirmPayment']);
         Route::get('/transactions', [PaymentController::class, 'getTransactionHistory']);
         Route::get('/transactions/{transactionId}', [PaymentController::class, 'getTransaction']);

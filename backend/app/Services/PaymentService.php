@@ -644,7 +644,14 @@ class PaymentService
 
             if ($transaction->provider === 'fiuu') {
                 // Money goes back through the gateway.
-                $refundResult = $this->processFiuuRefund($transaction, $amount, $reason);
+                // Fiuu wants a unique RefID per refund call, so a retry after a
+                // refusal gets a new suffix instead of reusing the refused one.
+                $attempt = (int) ($metadata['gateway_attempts'] ?? 0) + 1;
+                $metadata['gateway_attempts'] = $attempt;
+                $refId = $refund->refund_id . ($attempt > 1 ? '-' . $attempt : '');
+                $metadata['gateway_ref_id'] = $refId;
+
+                $refundResult = $this->processFiuuRefund($transaction, $amount, $refId);
 
                 $refund->update([
                     'provider_refund_id' => $refundResult['refund_id'] ?? null,
@@ -720,27 +727,45 @@ class PaymentService
     /**
      * Process refund through Fiuu API
      */
-    protected function processFiuuRefund(Transaction $transaction, float $amount, string $reason): array
+    protected function processFiuuRefund(Transaction $transaction, float $amount, string $refId): array
     {
         try {
-            $refundUrl = $this->config['sandbox'] ?? true
+            // Fiuu's own transaction ID (tranID), saved by the payment webhook.
+            $txnId = (string) ($transaction->metadata['fiuu_tran_id'] ?? '');
+            if ($txnId === '') {
+                return [
+                    'success' => false,
+                    'error' => 'This payment has no Fiuu transaction ID (tranID) on record, so Fiuu cannot find it to refund.',
+                ];
+            }
+
+            $refundUrl = ($this->config['sandbox'] ?? true)
                 ? 'https://sandbox.merchant.razer.com/RMS/API/refundAPI/index.php'
                 : 'https://api.merchant.razer.com/RMS/API/refundAPI/index.php';
 
-            $response = Http::asForm()->post($refundUrl, [
-                'RefundType' => 'P', // Partial refund
-                'MerchantID' => $this->config['merchant_id'],
-                'RefID' => $transaction->provider_transaction_id,
-                'TxnID' => $transaction->metadata['fiuu_tran_id'] ?? '',
+            $fields = [
+                'RefundType' => 'P', // Partial refund (also covers the full amount)
+                'MerchantID' => (string) $this->config['merchant_id'],
+                'RefID' => $refId,
+                'TxnID' => $txnId,
                 'Amount' => number_format($amount, 2, '.', ''),
-                'signature' => $this->generateRefundSignature($transaction, $amount),
-            ]);
+            ];
+            $fields['Signature'] = $this->generateRefundSignature($fields);
+
+            $response = Http::asForm()->post($refundUrl, $fields);
 
             // Fiuu answers HTTP 200 even when it refuses a refund; the body
             // carries the outcome (Status "00" accepted, "22" pending at the
             // bank, anything else refused).
             $body = $response->json() ?? [];
             $status = (string) ($body['Status'] ?? $body['status'] ?? '');
+            if (!($response->successful() && in_array($status, ['00', '22'], true))) {
+                Log::warning('Fiuu refused refund', [
+                    'transaction_id' => $transaction->id,
+                    'http_status' => $response->status(),
+                    'body' => mb_substr($response->body(), 0, 2000),
+                ]);
+            }
             if ($response->successful() && in_array($status, ['00', '22'], true)) {
                 return [
                     'success' => true,
@@ -773,16 +798,19 @@ class PaymentService
     }
 
     /**
-     * Generate refund signature for Fiuu
+     * Signature for Fiuu's refund API
      */
-    protected function generateRefundSignature(Transaction $transaction, float $amount): string
+    protected function generateRefundSignature(array $fields): string
     {
-        $string = $transaction->provider_transaction_id
-            . number_format($amount, 2, '.', '')
-            . $this->config['merchant_id']
-            . $this->config['secret_key'];
-
-        return md5($string);
+        // md5(RefundType . MerchantID . RefID . TxnID . Amount . SecretKey)
+        return md5(
+            $fields['RefundType']
+            . $fields['MerchantID']
+            . $fields['RefID']
+            . $fields['TxnID']
+            . $fields['Amount']
+            . ($this->config['secret_key'] ?? '')
+        );
     }
 
     /**

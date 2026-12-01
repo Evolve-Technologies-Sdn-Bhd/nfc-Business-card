@@ -1433,6 +1433,13 @@ class AdminController extends Controller
             ], 422);
         }
 
+        if ($hold = $nfcCard->pendingCancellationRefund()) {
+            return response()->json([
+                'success' => false,
+                'message' => "The customer asked to cancel this card (refund {$hold->refund_id}). Approve or reject the refund in Refunds before production continues.",
+            ], 409);
+        }
+
         $nfcCard->update(['status' => 'processing']);
 
         $this->notificationService->create($nfcCard->user, 'nfc_card_processing', [
@@ -1473,6 +1480,13 @@ class AdminController extends Controller
                 'success' => false,
                 'message' => 'Current card status cannot be marked as shipped.'
             ], 422);
+        }
+
+        if ($hold = $nfcCard->pendingCancellationRefund()) {
+            return response()->json([
+                'success' => false,
+                'message' => "The customer asked to cancel this card (refund {$hold->refund_id}). Approve or reject the refund in Refunds before production continues.",
+            ], 409);
         }
 
         // Prevent dispatch to an unverified inbox. Guest checkout creates the

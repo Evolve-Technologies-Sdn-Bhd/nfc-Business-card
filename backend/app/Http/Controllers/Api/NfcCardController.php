@@ -178,6 +178,19 @@ class NfcCardController extends Controller
     {
         $user = $request->user();
 
+        // Only Business team cards are ordered here (they come out of the
+        // company's card quota). Every other card is paid for through checkout
+        // (/payment/initiate), which prices it on the server and, on an active
+        // subscription, charges for the card only. This endpoint used to let a
+        // customer pick any plan and price for a card that skipped the gateway.
+        if ($request->subscription_plan !== 'business') {
+            return response()->json([
+                'success' => false,
+                'code' => 'use_checkout',
+                'message' => 'Cards are ordered through checkout.',
+            ], 422);
+        }
+
         // For Business plan, check quota before allowing card order
         if ($request->subscription_plan === 'business') {
             $businessAccount = $user->isBusinessAccount() ? $user : $user->parentBusiness;

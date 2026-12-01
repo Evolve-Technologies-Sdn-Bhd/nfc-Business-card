@@ -199,7 +199,7 @@
                 <div>
                   <label
                     class="block text-label text-secondary-700 mb-1"
-                    >Company Background</label
+                    >Company Background <span v-if="onCard('about')" class="on-card-badge">On card</span></label
                   >
                   <textarea
                     v-model="cardInfo.companyBackground"
@@ -212,7 +212,7 @@
                 <div>
                   <label
                     class="block text-label text-secondary-700 mb-1"
-                    >Services Offered</label
+                    >Services Offered <span v-if="onCard('services')" class="on-card-badge">On card</span></label
                   >
                   <textarea
                     v-model="cardInfo.services"
@@ -225,7 +225,7 @@
                 <div>
                   <label
                     class="block text-label text-secondary-700 mb-1"
-                    >Social Media Links</label
+                    >Social Media Links <span v-if="SOCIAL_FIELDS.some(onCard)" class="on-card-badge">On card</span></label
                   >
                   <div class="space-y-2">
                     <input
@@ -583,7 +583,7 @@ const config = useRuntimeConfig();
 
 // Canonical onboarding state — the single source of truth for the picked plan
 // and the in-progress draft (mirrored to sessionStorage + the server).
-const { draft, planForDesign, hydrate, patchDraft, saveDraft, guardFor, isGuest, setPendingFile } =
+const { draft, planForDesign, hydrate, patchDraft, saveDraft, guardFor, isGuest, setPendingFile, isAddOnOrder } =
   useOnboardingFlow();
 
 // Reactive data
@@ -629,6 +629,13 @@ const FIELD_LABELS = {
   logo: "company logo",
   // Filled automatically with the customer's own profile link; nothing to enter.
   profile_url: "QR code to your profile",
+  // Premium "Back Side Information"
+  about: "company background",
+  services: "services",
+  linkedin: "LinkedIn",
+  twitter: "Twitter/X",
+  facebook: "Facebook",
+  instagram: "Instagram",
 };
 const printedFields = computed(() => {
   if (designMethod.value !== "template" || !selectedTemplateData.value) return [];
@@ -638,6 +645,7 @@ const printedFields = computed(() => {
 });
 const printedFieldLabels = computed(() => printedFields.value.map((f) => FIELD_LABELS[f]));
 const onCard = (field) => printedFields.value.includes(field);
+const SOCIAL_FIELDS = ["linkedin", "twitter", "facebook", "instagram"];
 
 // Card design
 const cardDesign = reactive({
@@ -981,8 +989,12 @@ const uploadCardDesigns = async () => {
   return true; // For template method, no upload needed
 };
 
-// Go back to plan selection
+// Go back to plan selection (or to My Cards when ordering another card)
 const goBack = () => {
+  if (isAddOnOrder.value) {
+    navigateTo("/UserDashboard/CardManagement");
+    return;
+  }
   navigateTo("/Onboarding/plan");
 };
 

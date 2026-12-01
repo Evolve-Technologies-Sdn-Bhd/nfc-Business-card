@@ -31,6 +31,7 @@ function rfPaidInvoice(User $user, string $provider = 'manual', float $amount = 
         'fee' => 0,
         'net_amount' => $amount,
         'status' => 'succeeded',
+        'metadata' => $provider === 'fiuu' ? ['fiuu_tran_id' => '30012345'] : null,
     ]);
 
     return Invoice::where('transaction_id', $tx->id)->firstOrFail();
@@ -122,6 +123,35 @@ it('keeps the payment untouched when the gateway refuses the refund', function (
         ->and($refund->fresh()->failure_message)->toContain('not allowed')
         ->and($invoice->transaction->fresh()->status)->toBe('succeeded')
         ->and($invoice->fresh()->status)->toBe('paid');
+});
+
+it('signs the Fiuu refund call and lets the admin retry with a new RefID after a refusal', function () {
+    config(['payment.providers.fiuu.merchant_id' => 'MERCH1', 'payment.providers.fiuu.secret_key' => 'SECRET']);
+    Http::fakeSequence()
+        ->push(['Status' => '11', 'reason' => 'Refund not allowed'], 200)
+        ->push(['Status' => '00', 'RefundID' => 'R-9'], 200);
+    $user = User::factory()->create();
+    $admin = rfAdmin();
+    $invoice = rfPaidInvoice($user, 'fiuu', 49.00);
+    rfRequest($this, $user, $invoice);
+    $refund = Refund::first();
+    $url = "/api/admin/payments/refunds/{$refund->refund_id}/process";
+
+    $this->actingAs($admin, 'sanctum')->postJson($url, ['action' => 'approve'])->assertStatus(502);
+    $this->actingAs($admin, 'sanctum')->postJson($url, ['action' => 'approve'])->assertOk();
+
+    $sent = collect(Http::recorded())->map(fn ($pair) => $pair[0]->data())->values();
+    $first = $sent[0];
+    $second = $sent[1];
+
+    expect($first['RefID'])->toBe($refund->refund_id)
+        ->and($second['RefID'])->toBe($refund->refund_id . '-2')
+        ->and($first['TxnID'])->toBe('30012345')
+        ->and($first['Amount'])->toBe('49.00')
+        ->and($first['Signature'])->toBe(md5('P' . $first['MerchantID'] . $first['RefID'] . '30012345' . '49.00' . config('payment.providers.fiuu.secret_key')))
+        ->and($refund->fresh()->status)->toBe('succeeded')
+        ->and($refund->fresh()->provider_refund_id)->toBe('R-9')
+        ->and($invoice->fresh()->status)->toBe('refunded');
 });
 
 it('requires a reason to reject and tells the customer', function () {

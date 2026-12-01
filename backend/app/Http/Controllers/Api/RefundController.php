@@ -201,7 +201,8 @@ class RefundController extends Controller
             return response()->json(['success' => false, 'message' => $validator->errors()->first(), 'errors' => $validator->errors()], 422);
         }
 
-        if ($refund->status !== 'pending') {
+        // A refund the gateway refused stays open: the admin can retry it or reject it.
+        if (!in_array($refund->status, ['pending', 'failed'], true)) {
             return response()->json(['success' => false, 'message' => 'This refund has already been processed.'], 409);
         }
 
@@ -256,11 +257,35 @@ class RefundController extends Controller
             ], 502);
         }
 
+        // A cancellation sent from My Cards: the refunded card is cancelled,
+        // and the plan that came with it ends (unless another paid card keeps it).
+        $endedPlan = null;
+        $cardId = $refund->metadata['nfc_card_id'] ?? null;
+        if ($cardId && !empty($refund->metadata['cancel_card_on_approval'])) {
+            $card = \App\Models\NfcCard::find($cardId);
+            if ($card && $card->canCancel()) {
+                $card->update([
+                    'status' => 'cancelled',
+                    'cancelled_by' => $admin->id,
+                    'cancelled_reason' => "Cancelled by customer request, refunded ({$refund->refund_id})",
+                ]);
+            }
+            if ($card && $card->status === 'cancelled') {
+                try {
+                    $endedPlan = app(\App\Services\CardCancellationPolicy::class)
+                        ->endPlanForRefundedCard($card, "Card {$card->card_id} cancelled and refunded ({$refund->refund_id})");
+                } catch (\Throwable $e) {
+                    Log::error('Plan not ended after card refund', ['refund_id' => $refund->refund_id, 'error' => $e->getMessage()]);
+                }
+            }
+        }
+
         $this->audit($admin, 'refund_approved', "Approved refund {$refund->refund_id} ({$refund->currency} " . number_format((float) $refund->amount, 2) . ')', $refund);
         if ($refund->user) {
             $this->notifySafely(fn () => $this->notificationService->create($refund->user, 'system_message', [
                 'system_message' => "Your refund of RM " . number_format((float) $refund->amount, 2) . " for {$what} was approved. "
-                    . ($isGateway ? 'It goes back to your original payment method; banks usually take 5–14 working days.' : 'The money has been transferred to your bank account.'),
+                    . ($isGateway ? 'It goes back to your original payment method; banks usually take 5–14 working days.' : 'The money has been transferred to your bank account.')
+                    . ($endedPlan ? ' Your card is cancelled and the ' . ucfirst($endedPlan) . ' plan that came with it has ended.' : ''),
                 'icon' => '✅',
                 'priority' => 'high',
                 'action_url' => '/dashboard/invoices',
@@ -268,7 +293,12 @@ class RefundController extends Controller
             ]));
         }
 
-        return response()->json(['success' => true, 'message' => 'Refund approved and the customer was notified.', 'refund' => $this->present($refund)]);
+        return response()->json([
+            'success' => true,
+            'message' => 'Refund approved and the customer was notified.' . ($endedPlan ? ' The card is cancelled and the customer\'s ' . ucfirst($endedPlan) . ' plan has ended.' : ''),
+            'refund' => $this->present($refund),
+            'plan_ended' => $endedPlan,
+        ]);
     }
 
     private function present(Refund $refund): array
@@ -288,6 +318,10 @@ class RefundController extends Controller
             'reason_label' => self::REASONS[$refund->reason] ?? ucfirst((string) $refund->reason),
             'notes' => $refund->notes,
             'decision_note' => $meta['decision_note'] ?? null,
+            'failure_message' => $refund->failure_message,
+            'nfc_card_id' => $meta['nfc_card_id'] ?? null,
+            'card_reference' => $meta['card_reference'] ?? null,
+            'requested_via' => $meta['requested_via'] ?? null,
             'processed_at' => $refund->processed_at,
             'created_at' => $refund->created_at,
         ];
@@ -333,7 +367,7 @@ class RefundController extends Controller
             $perPage = (int) $request->get('per_page', 20);
             $perPage = max(1, min(100, $perPage));
 
-            $query = Refund::where('status', 'pending')
+            $query = Refund::whereIn('status', ['pending', 'failed'])
                 ->with(['user', 'transaction']);
 
             if ($search = $request->query('search')) {
@@ -353,7 +387,7 @@ class RefundController extends Controller
 
             $refunds = $query->orderBy('created_at', 'asc')->paginate($perPage);
 
-            $pendingTotal = (float) Refund::where('status', 'pending')->sum('amount');
+            $pendingTotal = (float) Refund::whereIn('status', ['pending', 'failed'])->sum('amount');
 
             return response()->json([
                 'success' => true,

@@ -12,6 +12,13 @@ export const SAMPLE_CARD_DATA = Object.freeze({
   email: "aisyah@nfcgo.com",
   website: "nfcgo.com",
   address: "Jalan Sultan Ismail, 50250 Kuala Lumpur",
+  // Premium back-side details
+  about: "NFCGo membantu syarikat berkongsi maklumat perniagaan dengan satu sentuhan.",
+  services: "Kad NFC · Profil digital · Analitik",
+  linkedin: "linkedin.com/in/aisyahrahman",
+  twitter: "x.com/aisyahrahman",
+  facebook: "facebook.com/nfcgo",
+  instagram: "instagram.com/nfcgo",
 });
 
 // Stands in for a customer's public profile link wherever a profile QR code is

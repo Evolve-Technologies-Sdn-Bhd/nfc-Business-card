@@ -50,12 +50,62 @@
                       {{ orderSummary.planDescription }}
                     </p>
                   </div>
-                  <div class="text-right">
+                  <div v-if="cardsOnly" class="text-right">
+                    <p class="font-semibold text-secondary-900">Active</p>
+                    <p class="text-helper">Already paid. This order is for cards only</p>
+                  </div>
+                  <div v-else class="text-right">
                     <p class="font-semibold text-secondary-900">
                       {{ formatMoney(orderSummary.planPrice) }}/month
                     </p>
                     <p class="text-helper">Billed monthly</p>
                   </div>
+                </div>
+
+                <!-- Extra card, but the subscription is no longer active on this plan -->
+                <div
+                  v-if="addOnUnavailable"
+                  role="alert"
+                  class="rounded-xl border border-warning-300 bg-warning-50 p-4 text-body text-warning-900"
+                >
+                  <p class="font-semibold">Your subscription is not active</p>
+                  <p class="mt-1">
+                    Another card can be ordered at the card price only while your plan is active.
+                    Choose a plan to continue.
+                  </p>
+                  <NuxtLink to="/Onboarding/plan" class="mt-2 inline-block font-semibold underline">
+                    Choose a plan
+                  </NuxtLink>
+                </div>
+
+                <!-- Moving to a lower plan: say what changes before payment -->
+                <div
+                  v-if="isDowngrade"
+                  id="checkout-plan-change"
+                  class="rounded-xl border border-warning-300 bg-warning-50 p-4 text-body text-warning-900 scroll-mt-24"
+                >
+                  <p class="font-semibold">
+                    You are moving from {{ planLabel(planChange.current_plan) }} to {{ planLabel(planChange.target_plan) }}
+                  </p>
+                  <p class="mt-1">
+                    Once this payment goes through, your account and every card you own,
+                    including cards bought earlier, switch to the {{ planLabel(planChange.target_plan) }} plan
+                    and its limits. Anything over those limits stops showing on your profile.
+                  </p>
+                  <template v-if="planChange.lost_features?.length">
+                    <p class="mt-2 font-medium">You will no longer have:</p>
+                    <ul class="mt-1 list-disc pl-5">
+                      <li v-for="feature in planChange.lost_features" :key="feature">{{ feature }}</li>
+                    </ul>
+                  </template>
+                  <label class="mt-3 flex items-start gap-2">
+                    <input
+                      v-model="downgradeAcknowledged"
+                      type="checkbox"
+                      class="mt-1 h-4 w-4 rounded border-secondary-300 text-primary-600 focus:ring-primary-500"
+                    />
+                    <span>I understand, and I want to move to the {{ planLabel(planChange.target_plan) }} plan.</span>
+                  </label>
                 </div>
 
                 <!-- NFC Card -->
@@ -172,7 +222,7 @@
                     <p class="stat-value text-primary-600">
                       {{ formatMoney(orderSummary.total) }}
                     </p>
-                    <p class="text-helper">
+                    <p v-if="!cardsOnly" class="text-helper">
                       Then {{ formatMoney(orderSummary.planPrice) }}/month
                     </p>
                   </div>
@@ -373,7 +423,7 @@
                 :amount="orderSummary.total"
                 :fee="paymentFee"
                 payment-rail="card"
-                :description="`${orderSummary.planName} + NFC Card`"
+                :description="paymentDescription"
                 :metadata="orderMetadata"
                 :before-pay="beforePay"
                 :disabled="!isFormValid"
@@ -392,7 +442,7 @@
                 :amount="orderSummary.total"
                 :fee="paymentFee"
                 payment-rail="fpx"
-                :description="`${orderSummary.planName} + NFC Card`"
+                :description="paymentDescription"
                 :metadata="orderMetadata"
                 :before-pay="beforePay"
                 :disabled="!isFormValid"
@@ -411,7 +461,7 @@
                 :amount="orderSummary.total"
                 :fee="paymentFee"
                 payment-rail="ewallet"
-                :description="`${orderSummary.planName} + NFC Card`"
+                :description="paymentDescription"
                 :metadata="orderMetadata"
                 :before-pay="beforePay"
                 :disabled="!isFormValid"
@@ -428,7 +478,7 @@
             >
               <ManualBankTransfer
                 :amount="orderSummary.total"
-                :description="`${orderSummary.planName} + NFC Card`"
+                :description="paymentDescription"
                 :metadata="orderMetadata"
                 :before-pay="beforePay"
                 :disabled="!isFormValid"
@@ -662,8 +712,37 @@ const { $toast } = useNuxtApp();
 // Canonical onboarding state: the picked plan and the card draft live in the
 // composable (mirrored to sessionStorage + the server draft), never in
 // sessionStorage-only reads.
-const { plan, draft, hydrate, guardFor, planForDesign, isGuest, flushDraftToServer } =
+const { plan, draft, hydrate, guardFor, planForDesign, isGuest, flushDraftToServer, isAddOnOrder } =
   useOnboardingFlow();
+
+// What this purchase means for the account (GET /payment/plan-change), decided
+// by the server: "add_on" (subscription active on this plan → card only),
+// "upgrade", "downgrade" or "new". A guest has no subscription, so "new".
+const planChange = ref(null);
+const cardsOnly = computed(() => planChange.value?.kind === "add_on");
+const isDowngrade = computed(() => planChange.value?.kind === "downgrade");
+const downgradeAcknowledged = ref(false);
+// Ordering an extra card needs the subscription to still be active on the plan.
+const addOnUnavailable = computed(
+  () => isAddOnOrder.value && !!planChange.value && !cardsOnly.value
+);
+
+const loadPlanChange = async () => {
+  if (isGuest.value || !planForDesign.value || planForDesign.value === "free") {
+    planChange.value = { kind: "new" };
+    return;
+  }
+  try {
+    const res = await useNuxtApp().$api.get("/payment/plan-change", { plan: planForDesign.value });
+    planChange.value = res?.data || { kind: "new" };
+  } catch (error) {
+    console.warn("Failed to load plan change:", error);
+    planChange.value = { kind: "new" };
+  }
+};
+
+const planLabel = (value) =>
+  ({ basic: "Basic", premium: "Premium", business: "Business" }[value] || value || "");
 
 // Plan prices from API (same source as /Homepage/pricing)
 const { planPrices, loadPrices } = usePlanPrices();
@@ -771,7 +850,9 @@ const orderSummary = computed(() => {
     business: "Business NFC Card",
   };
 
-  const planPrice = Number(pricedPlan.value?.price) || 0;
+  // The plan is already paid for while the subscription is active on it.
+  const monthlyPlanPrice = Number(pricedPlan.value?.price) || 0;
+  const planPrice = cardsOnly.value ? 0 : monthlyPlanPrice;
   const unitPrice = cardUnitPrice.value;
   const shipping = shippingCost.value;
   const cardPrice = unitPrice * cardQuantity.value;
@@ -782,6 +863,7 @@ const orderSummary = computed(() => {
     planDescription:
       planDescriptions[selectedPlan] || "Perfect for getting started",
     planPrice,
+    monthlyPlanPrice,
     cardType:
       selectedCardType.value?.name || cardTypeLabels[selectedPlan] || "Physical NFC Card",
     cardUnitPrice: unitPrice,
@@ -791,12 +873,22 @@ const orderSummary = computed(() => {
   };
 });
 
+const paymentDescription = computed(() =>
+  cardsOnly.value
+    ? `Additional NFC card (${orderSummary.value.planName})`
+    : `${orderSummary.value.planName} + NFC Card`
+);
+
 // Order metadata for payment components
 const orderMetadata = computed(() => ({
   plan: plan.value,
   // The plan the summary is priced from; the server prices the order from it.
   priced_plan: planForDesign.value,
   plan_price: orderSummary.value.planPrice,
+  // The server re-checks both: an extra card is refused if the subscription
+  // lapsed, and a lower plan is refused unless the notice was confirmed.
+  order_kind: isAddOnOrder.value ? "add_on" : undefined,
+  downgrade_acknowledged: isDowngrade.value ? downgradeAcknowledged.value : undefined,
   card_type_id: selectedCardTypeId.value,
   card_type: orderSummary.value.cardType,
   card_unit_price: orderSummary.value.cardUnitPrice,
@@ -860,7 +952,10 @@ const belowMinimumPayment = computed(
   () => orderSummary.value.total > 0 && orderSummary.value.total < MIN_PAYMENT_AMOUNT
 );
 const isFormValid = computed(() => {
-  if (!selectedPaymentRail.value || belowMinimumPayment.value) {
+  if (!selectedPaymentRail.value || belowMinimumPayment.value || !planChange.value || addOnUnavailable.value) {
+    return false;
+  }
+  if (isDowngrade.value && !downgradeAcknowledged.value) {
     return false;
   }
 
@@ -887,6 +982,9 @@ const payBlockers = computed(() => {
   if (missing.length) {
     const names = missing.map((k) => (k === 'email' ? 'email' : ADDRESS_FIELD_LABELS[k]));
     out.push({ key: 'address', label: `Shipping address: fill in ${names.join(', ')}`, target: 'checkout-address' });
+  }
+  if (isDowngrade.value && !downgradeAcknowledged.value) {
+    out.push({ key: 'downgrade', label: `Confirm the move to the ${planLabel(planChange.value?.target_plan)} plan`, target: 'checkout-plan-change' });
   }
   if (!termsAccepted.value) {
     out.push({ key: 'terms', label: 'Agree to the Terms of Service and Privacy Policy', target: 'checkout-consents' });
@@ -1012,6 +1110,10 @@ const handlePaymentFailed = (error) => {
 
   // Reset payment rail selection to allow user to try again
   selectedPaymentRail.value = null;
+
+  // The subscription may have changed since the page loaded (lapsed, or a
+  // different plan): re-read it so the price and notices match the server.
+  void loadPlanChange();
 };
 
 // Handle manual transfer initiated
@@ -1091,6 +1193,9 @@ onMounted(async () => {
 
   // Card preview: fetch the chosen template in the background
   loadSelectedTemplate();
+
+  // Card-only pricing / downgrade notice depend on the account's subscription.
+  await loadPlanChange();
 
   // Load plan prices from API
   await loadPrices();

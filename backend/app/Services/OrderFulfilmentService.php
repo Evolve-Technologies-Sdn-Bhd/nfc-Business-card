@@ -130,8 +130,12 @@ class OrderFulfilmentService
 
             // 4) Maintain the subscription record so renewal / expiry / downgrade
             //    logic has something to act on (previously no row was ever created
-            //    for card-purchase payments).
-            $this->syncSubscription($order, $user);
+            //    for card-purchase payments). An extra card bought on the active
+            //    plan leaves the subscription as it is — only the card was paid for.
+            if ($this->orderKind($order) !== CheckoutPricingService::KIND_ADD_ON) {
+                $this->syncSubscription($order, $user);
+                $this->alignCardsToPlan($order, $user);
+            }
 
             // 5) Stamp fulfilment — the permanent idempotency marker.
             $order->update(['fulfilled_at' => now()]);
@@ -166,6 +170,14 @@ class OrderFulfilmentService
             'email' => $info['email'] ?? $user->email,
             'website' => $info['website'] ?? null,
             'address' => $info['address'] ?? null,
+            // Premium "Back Side Information" (empty on other plans), so a
+            // template that prints these fields gets them on the card.
+            'about' => $info['companyBackground'] ?? null,
+            'services' => $info['services'] ?? null,
+            'linkedin' => $info['linkedin'] ?? null,
+            'twitter' => $info['twitter'] ?? null,
+            'facebook' => $info['facebook'] ?? null,
+            'instagram' => $info['instagram'] ?? null,
             // A hosted or app-storage URL; otherwise the logo already on the
             // customer's profile page, so the printed card isn't missing it.
             'logo' => CardDesignSnapshot::absoluteUrl($logo) ?? CardDesignSnapshot::fallbackLogo($user),
@@ -232,6 +244,47 @@ class OrderFulfilmentService
         }
 
         return max(1, min(50, $quantity));
+    }
+
+    /** new / add_on / upgrade / downgrade, as decided when the payment started. */
+    protected function orderKind(Order $order): ?string
+    {
+        $metadata = is_array($order->metadata) ? $order->metadata : [];
+
+        return $metadata['order_kind'] ?? null;
+    }
+
+    /**
+     * After a plan purchase every card the customer owns follows the new plan.
+     * The public profile, builder limits and card entitlement read the card's
+     * own subscription_plan, so without this a downgraded customer kept the
+     * old plan's features on the cards bought before.
+     */
+    protected function alignCardsToPlan(Order $order, User $user): void
+    {
+        $metadata = is_array($order->metadata) ? $order->metadata : [];
+        $plan = $metadata['plan'] ?? null;
+
+        if (!in_array($plan, ['basic', 'premium'], true)) {
+            return;
+        }
+
+        // Business team cards follow the company's plan, not this purchase.
+        $changed = NfcCard::where('user_id', $user->id)
+            ->physical()
+            ->whereNull('business_account_id')
+            ->where(fn ($q) => $q->whereNull('subscription_plan')->orWhere('subscription_plan', '!=', $plan))
+            ->update(['subscription_plan' => $plan]);
+
+        if ($changed > 0) {
+            Log::info('Cards moved to the purchased plan', [
+                'user_id' => $user->id,
+                'order_id' => $order->id,
+                'plan' => $plan,
+                'previous_plan' => $metadata['previous_plan'] ?? null,
+                'cards' => $changed,
+            ]);
+        }
     }
 
     /**

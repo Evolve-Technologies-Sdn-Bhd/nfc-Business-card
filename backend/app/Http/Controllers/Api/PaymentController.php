@@ -157,6 +157,21 @@ class PaymentController extends Controller
     }
 
     /**
+     * What buying ?plan= means for the signed-in account, so checkout can price
+     * an extra card without the plan and show the downgrade notice up front.
+     */
+    public function planChange(Request $request)
+    {
+        $request->validate(['plan' => 'required|in:basic,premium,business']);
+
+        return response()->json([
+            'success' => true,
+            'data' => app(\App\Services\CheckoutPricingService::class)
+                ->planChange($request->user(), $request->query('plan')),
+        ]);
+    }
+
+    /**
      * Initiate a payment
      */
     public function initiatePayment(Request $request)
@@ -211,10 +226,39 @@ class PaymentController extends Controller
 
         if ($isCardCheckout) {
             $pricing = app(\App\Services\CheckoutPricingService::class);
+            $pricedPlan = $metadata['priced_plan'] ?? $metadata['plan'] ?? null;
+
+            // What this purchase means for the account is decided here, never
+            // by the client: an extra card on the plan already active is
+            // charged for the cards only; a lower plan needs the customer to
+            // have seen what they lose.
+            $change = $pricing->planChange(auth()->user(), $pricedPlan);
+
+            if (($metadata['order_kind'] ?? null) === $pricing::KIND_ADD_ON
+                && $change['kind'] !== $pricing::KIND_ADD_ON) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'subscription_required',
+                    'message' => 'Your subscription is no longer active on this plan. Please choose a plan to order a card.',
+                    'plan_change' => $change,
+                ], 422);
+            }
+
+            if ($change['kind'] === $pricing::KIND_DOWNGRADE
+                && !filter_var($metadata['downgrade_acknowledged'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'downgrade_requires_ack',
+                    'message' => 'Moving to a lower plan changes what your cards and profile can do. Please review and confirm the change.',
+                    'plan_change' => $change,
+                ], 422);
+            }
+
             $quote = $pricing->quote(
-                $metadata['priced_plan'] ?? $metadata['plan'] ?? null,
+                $pricedPlan,
                 $metadata['card_type_id'] ?? null,
-                $metadata['card_quantity'] ?? 1
+                $metadata['card_quantity'] ?? 1,
+                $change['kind'] === $pricing::KIND_ADD_ON
             );
             $fee = $pricing->railFee($quote['subtotal'], $request->payment_rail);
             $expected = round($quote['subtotal'] + $fee, 2);
@@ -237,7 +281,12 @@ class PaymentController extends Controller
 
             $data['amount'] = $expected;
             unset($quote['subtotal'], $quote['card_total']);
-            $data['metadata'] = array_merge($metadata, $quote);
+            $data['metadata'] = array_merge($metadata, $quote, [
+                // Server-decided; fulfilment reads these, so the client's values are replaced.
+                'plan' => $quote['priced_plan'],
+                'order_kind' => $change['kind'],
+                'previous_plan' => $change['current_plan'],
+            ]);
         }
 
         try {

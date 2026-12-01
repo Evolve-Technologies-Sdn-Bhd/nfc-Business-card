@@ -114,22 +114,28 @@
 
             <p class="cd-h mt-5">Customer data</p>
             <p class="cd-hint -mt-1 mb-2">Filled with each customer's own details.</p>
-            <div class="flex flex-col gap-1">
-              <button
-                v-for="f in DATA_PALETTE"
-                :key="f.field"
-                type="button"
-                class="cd-row"
-                :class="{ 'is-on': fieldOnSide(f.field) }"
-                draggable="true"
-                @click="addDataElement(f.field)"
-                @dragstart="onPaletteDragStart($event, 'data:' + f.field)"
-              >
-                <Icon :name="f.icon" class="h-4 w-4 shrink-0" />
-                <span class="flex-1 truncate">{{ f.label }}</span>
-                <Icon v-if="fieldOnSide(f.field)" name="heroicons:check-circle" class="h-4 w-4 shrink-0 text-emerald-600" />
-                <Icon v-else name="heroicons:plus" class="h-4 w-4 shrink-0 opacity-40" />
-              </button>
+            <div v-for="group in [BASIC_DATA_PALETTE, PREMIUM_DATA_PALETTE]" :key="group[0].field">
+              <template v-if="group === PREMIUM_DATA_PALETTE">
+                <p class="cd-h mt-4">Premium back side</p>
+                <p class="cd-hint -mt-1 mb-2">From the "Back Side Information" a Premium customer fills in when ordering.</p>
+              </template>
+              <div class="flex flex-col gap-1">
+                <button
+                  v-for="f in group"
+                  :key="f.field"
+                  type="button"
+                  class="cd-row"
+                  :class="{ 'is-on': fieldOnSide(f.field) }"
+                  draggable="true"
+                  @click="addDataElement(f.field)"
+                  @dragstart="onPaletteDragStart($event, 'data:' + f.field)"
+                >
+                  <Icon :name="f.icon" class="h-4 w-4 shrink-0" />
+                  <span class="flex-1 truncate">{{ f.label }}</span>
+                  <Icon v-if="fieldOnSide(f.field)" name="heroicons:check-circle" class="h-4 w-4 shrink-0 text-emerald-600" />
+                  <Icon v-else name="heroicons:plus" class="h-4 w-4 shrink-0 opacity-40" />
+                </button>
+              </div>
             </div>
 
             <p class="cd-h mt-5">Quick layouts</p>
@@ -1209,6 +1215,13 @@ const TEXT_FIELDS = [
   { value: 'email', label: 'Email', sample: SAMPLE_CARD_DATA.email },
   { value: 'website', label: 'Website', sample: SAMPLE_CARD_DATA.website },
   { value: 'address', label: 'Address', sample: SAMPLE_CARD_DATA.address },
+  // Premium "Back Side Information" from the order form
+  { value: 'about', label: 'Company background (Premium)', sample: SAMPLE_CARD_DATA.about },
+  { value: 'services', label: 'Services offered (Premium)', sample: SAMPLE_CARD_DATA.services },
+  { value: 'linkedin', label: 'LinkedIn (Premium)', sample: SAMPLE_CARD_DATA.linkedin },
+  { value: 'twitter', label: 'Twitter/X (Premium)', sample: SAMPLE_CARD_DATA.twitter },
+  { value: 'facebook', label: 'Facebook (Premium)', sample: SAMPLE_CARD_DATA.facebook },
+  { value: 'instagram', label: 'Instagram (Premium)', sample: SAMPLE_CARD_DATA.instagram },
 ];
 const IMAGE_FIELDS = [
   { value: '', label: 'None (fixed image)' },
@@ -1228,7 +1241,17 @@ const DATA_PALETTE = [
   { field: 'logo', label: 'Company logo', icon: 'heroicons:photo', image: true },
   // Each printed card gets a QR for that customer's own profile.
   { field: PROFILE_QR_FIELD, label: 'Profile QR code', icon: 'heroicons:qr-code', qr: true },
+  // Premium-only: the "Back Side Information" a Premium customer fills in when
+  // ordering. Empty on Basic orders, so use them on Premium templates.
+  { field: 'about', label: 'Company background', icon: 'heroicons:document-text', w: 60, h: 14, fontSize: 7, premium: true },
+  { field: 'services', label: 'Services offered', icon: 'heroicons:list-bullet', w: 60, h: 12, fontSize: 7, premium: true },
+  { field: 'linkedin', label: 'LinkedIn', icon: 'mdi:linkedin', w: 45, h: 4.5, fontSize: 7, premium: true },
+  { field: 'twitter', label: 'Twitter/X', icon: 'ri:twitter-x-fill', w: 45, h: 4.5, fontSize: 7, premium: true },
+  { field: 'facebook', label: 'Facebook', icon: 'mdi:facebook', w: 45, h: 4.5, fontSize: 7, premium: true },
+  { field: 'instagram', label: 'Instagram', icon: 'mdi:instagram', w: 45, h: 4.5, fontSize: 7, premium: true },
 ];
+const BASIC_DATA_PALETTE = DATA_PALETTE.filter((f) => !f.premium);
+const PREMIUM_DATA_PALETTE = DATA_PALETTE.filter((f) => f.premium);
 
 // Ready card arrangements (front + back) built only from customer-data
 // fields and plain shapes, in mm on a 90×54 card (scaled to the chosen size).
