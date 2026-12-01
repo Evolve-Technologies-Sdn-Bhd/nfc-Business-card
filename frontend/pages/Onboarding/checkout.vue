@@ -733,7 +733,9 @@ const loadPlanChange = async () => {
     return;
   }
   try {
-    const res = await useNuxtApp().$api.get("/payment/plan-change", { plan: planForDesign.value });
+    const res = await useNuxtApp().$api.get("/payment/plan-change", {
+      params: { plan: planForDesign.value },
+    });
     planChange.value = res?.data || { kind: "new" };
   } catch (error) {
     console.warn("Failed to load plan change:", error);
