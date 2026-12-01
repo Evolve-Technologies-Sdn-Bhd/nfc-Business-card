@@ -2003,7 +2003,6 @@ const PREMIUM_PLAN_RESTRICTED_FIELDS = ['staffId', 'teamMembers'];
 const PREMIUM_MAX_SERVICES = 6;
 const PREMIUM_MAX_SOCIAL_LINKS = 5;
 const PREMIUM_MAX_GALLERY = 6;
-const PREMIUM_MAX_BIO_LENGTH = 500;
 
 // ============================================================
 // CLIENT-SIDE DESIGN LIBRARY (OVERRIDES DB — ensures full previews)
@@ -4341,11 +4340,9 @@ const saveProfile = async () => {
     }
   }
 
-  // Premium Plan: Validate bio length (500 char max)
-  if (profileData.bio && profileData.bio.length > PREMIUM_MAX_BIO_LENGTH) {
-    $toast.error(`Bio exceeds ${PREMIUM_MAX_BIO_LENGTH} characters. Premium plan limit.`);
-    return;
-  }
+  // Biography length: enforced by the field itself (live counter + maxlength)
+  // and by the API (NfcCardController::BIO_LIMITS), which keeps a longer bio
+  // saved before the limit and returns the message shown here on save.
 
   // Premium Plan: Validate services count (6 max)
   if (profileData.services && profileData.services.length > PREMIUM_MAX_SERVICES) {
@@ -5719,7 +5716,6 @@ onMounted(async () => {
     maxServices: PREMIUM_MAX_SERVICES,
     maxLinks: PREMIUM_MAX_SOCIAL_LINKS,
     maxGallery: PREMIUM_MAX_GALLERY,
-    maxBio: PREMIUM_MAX_BIO_LENGTH,
     restrictedFields: PREMIUM_PLAN_RESTRICTED_FIELDS
   });
   
