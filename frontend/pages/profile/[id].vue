@@ -4265,7 +4265,7 @@
 <script setup>
 import { ref, reactive, computed, onMounted, onUnmounted } from "vue";
 import { videoEmbedUrl } from "~/utils/videoEmbed";
-import { whatsAppUrl, telUrl } from "~/utils/phone";
+import { whatsAppUrl, telUrl, toWhatsAppDigits } from "~/utils/phone";
 import { useProfileAnalytics } from "~/composables/useProfileAnalytics";
 
 // Composables
@@ -4871,7 +4871,7 @@ const quickActions = computed(() => {
   const actions = [];
   
   // Phone (check field visibility)
-  if (contactMethods.value[0]?.subtitle && isFieldVisible('contact', 'phone')) {
+  if (primaryPhone()?.href && isFieldVisible('contact', 'phone')) {
     actions.push({ icon: "📞", label: "Call", action: "call" });
   }
   
@@ -4881,7 +4881,7 @@ const quickActions = computed(() => {
   }
   
   // WhatsApp (check field visibility)
-  if (contactMethods.value[2]?.subtitle && contactMethods.value[2]?.href && isFieldVisible('contact', 'whatsapp')) {
+  if (primaryWhatsapp()?.href && isFieldVisible('contact', 'whatsapp')) {
     actions.push({ icon: "💬", label: "Chat", action: "whatsapp" });
   }
   
@@ -4958,13 +4958,57 @@ const contactMethods = ref([
   },
 ]);
 
+// 5 = company phone, 6 = company WhatsApp (Company tab → Contact Numbers).
+// They are listed beside the personal phone / WhatsApp instead of replacing them.
+contactMethods.value.push(
+  { ...contactMethods.value[0], label: "Office", subtitle: "", href: "" },
+  { ...contactMethods.value[2], label: "Company WhatsApp", subtitle: "", href: "" },
+);
+
+// Same number once normalised (012-345 6789 == +60 12-345 6789).
+const samePhone = (a, b) => {
+  const x = toWhatsAppDigits(a);
+  return !!x && x === toWhatsAppDigits(b);
+};
+
+// Fill the personal (0, 2) and company (5, 6) phone / WhatsApp entries.
+// A company number equal to the personal one is shown once.
+const setPhoneSlots = ({ personalPhone, companyPhone, companyPhoneLabel, personalWhatsapp, companyWhatsapp, whatsappLabel }) => {
+  const m = contactMethods.value;
+  const sameAsPersonal = samePhone(companyPhone, personalPhone);
+
+  m[0].subtitle = telUrl(personalPhone) ? personalPhone : "";
+  m[0].href = telUrl(personalPhone);
+  m[0].label = (sameAsPersonal && companyPhoneLabel) || "Phone";
+
+  const officeHref = sameAsPersonal ? "" : telUrl(companyPhone);
+  m[5].subtitle = officeHref ? companyPhone : "";
+  m[5].href = officeHref;
+  m[5].label = companyPhoneLabel || "Office";
+
+  m[2].href = whatsAppUrl(personalWhatsapp);
+  m[2].subtitle = m[2].href ? "Chat with me" : "";
+  m[2].label = whatsappLabel || "WhatsApp";
+
+  const officeWa = whatsAppUrl(companyWhatsapp);
+  m[6].href = officeWa && officeWa !== m[2].href ? officeWa : "";
+  m[6].subtitle = m[6].href ? `Chat with ${company.value.name || "us"}` : "";
+  m[6].label = "Company WhatsApp";
+};
+
+// Call / Chat actions and the vCard use the personal number, else the company one.
+const primaryPhone = () => (contactMethods.value[0]?.href ? contactMethods.value[0] : contactMethods.value[5]);
+const primaryWhatsapp = () => (contactMethods.value[2]?.href ? contactMethods.value[2] : contactMethods.value[6]);
+
+// Display order: each company entry right after its personal one.
+const CONTACT_DISPLAY_ORDER = [0, 5, 1, 2, 6, 3, 4];
+const CONTACT_FIELD_KEYS = { 0: 'phone', 5: 'phone', 1: 'email', 2: 'whatsapp', 6: 'whatsapp', 3: 'website', 4: 'address' };
+
 // Filtered contact methods based on field visibility AND data presence
 const filteredContactMethods = computed(() => {
-  return contactMethods.value.filter((method, idx) => {
-    // Map index to field key: 0=phone, 1=email, 2=whatsapp, 3=website, 4=address
-    const fieldKeyMap = { 0: 'phone', 1: 'email', 2: 'whatsapp', 3: 'website', 4: 'address' };
-    const fieldKey = fieldKeyMap[idx];
-    
+  return CONTACT_DISPLAY_ORDER.map((i) => contactMethods.value[i]).filter((method, pos) => {
+    const fieldKey = CONTACT_FIELD_KEYS[CONTACT_DISPLAY_ORDER[pos]];
+
     // First check: method must have data (non-empty subtitle)
     if (!method.subtitle || method.subtitle.trim() === '') {
       return false;
@@ -5245,12 +5289,16 @@ const loadPreviewData = (data) => {
   address.value.mapUrl = data.addressMapUrl || data.mapUrl || "";
 
   // ============ CONTACT METHODS ============
-  contactMethods.value[0].subtitle = data.phoneNumber || data.contactNumber || data.phone || "";
-  contactMethods.value[0].href = telUrl(data.phoneNumber || data.contactNumber);
+  setPhoneSlots({
+    personalPhone: data.contactNumber || data.phone || "",
+    companyPhone: data.phoneNumber || "",
+    companyPhoneLabel: data.phoneLabel || "",
+    personalWhatsapp: data.whatsappNumber || data.whatsapp || "",
+    companyWhatsapp: data.companyWhatsapp || "",
+    whatsappLabel: data.whatsappLabel || "",
+  });
   contactMethods.value[1].subtitle = data.emailAddress || data.email || "";
   contactMethods.value[1].href = (data.emailAddress || data.email) ? `mailto:${data.emailAddress || data.email}` : "";
-  contactMethods.value[2].href = whatsAppUrl(data.whatsappNumber || data.whatsapp) || whatsAppUrl(data.companyWhatsapp);
-  contactMethods.value[2].subtitle = contactMethods.value[2].href ? "Chat with me" : "";
   contactMethods.value[3].subtitle = data.websiteUrl || data.website || "";
   contactMethods.value[3].href = data.websiteUrl || data.website || "";
   // Reset index 4 by default first (to avoid stale values)
@@ -5759,38 +5807,22 @@ const loadProfileData = async () => {
       }
 
       // Contact Methods
-      // Phone - with fallback to Basic Info phone
-      if (data.phone_number) {
-        contactMethods.value[0].subtitle = data.phone_number;
-        contactMethods.value[0].href = `tel:${data.phone_number.replace(
-          /\s/g,
-          ""
-        )}`;
-        contactMethods.value[0].label = data.phone_label || "Phone";
-      } else if (data.phone) {
-        // Fallback to Basic Info phone
-        contactMethods.value[0].subtitle = data.phone;
-        contactMethods.value[0].href = `tel:${data.phone.replace(
-          /\s/g,
-          ""
-        )}`;
-        contactMethods.value[0].label = "Phone";
-      }
+      // Personal phone / WhatsApp (Profile + Links tabs) and the company's
+      // Contact Numbers (Company tab) are separate entries.
+      setPhoneSlots({
+        personalPhone: data.phone || "",
+        companyPhone: data.phone_number || "",
+        companyPhoneLabel: data.phone_label || "",
+        personalWhatsapp: data.whatsapp_number || "",
+        companyWhatsapp: data.company_whatsapp || "",
+        whatsappLabel: data.whatsapp_label || "",
+      });
 
       if (data.email_address || data.email) {
         const email = data.email_address || data.email;
         contactMethods.value[1].subtitle = email;
         contactMethods.value[1].href = `mailto:${email}`;
         contactMethods.value[1].label = data.email_label || "Email";
-      }
-
-      // WhatsApp: Links tab number, else the Contact Numbers WhatsApp
-      // (company_whatsapp), which was saved but never shown before.
-      const whatsappHref = whatsAppUrl(data.whatsapp_number) || whatsAppUrl(data.company_whatsapp);
-      if (whatsappHref) {
-        contactMethods.value[2].subtitle = "Chat with me";
-        contactMethods.value[2].href = whatsappHref;
-        contactMethods.value[2].label = data.whatsapp_label || "WhatsApp";
       }
 
       if (data.website_url || data.website) {
@@ -6183,8 +6215,8 @@ const shouldShowField = (fieldKey) => {
 const handleAction = (action) => {
   const actions = {
     call: () => {
-      if (contactMethods.value[0]?.href) {
-        window.location.href = contactMethods.value[0].href;
+      if (primaryPhone()?.href) {
+        window.location.href = primaryPhone().href;
       }
     },
     email: () => {
@@ -6193,8 +6225,8 @@ const handleAction = (action) => {
       }
     },
     whatsapp: () => {
-      if (contactMethods.value[2]?.href) {
-        window.open(contactMethods.value[2].href, "_blank");
+      if (primaryWhatsapp()?.href) {
+        window.open(primaryWhatsapp().href, "_blank");
       }
     },
     appointment: () => {
@@ -6259,10 +6291,11 @@ const saveContact = () => {
   if (company.value.name) lines.push(`ORG:${escapeVCard(company.value.name)}`);
   if (profile.value.position) lines.push(`TITLE:${escapeVCard(profile.value.position)}`);
   if (contactMethods.value[0]?.subtitle) lines.push(`TEL;TYPE=CELL:${escapeVCard(contactMethods.value[0].subtitle)}`);
+  if (contactMethods.value[5]?.subtitle) lines.push(`TEL;TYPE=WORK:${escapeVCard(contactMethods.value[5].subtitle)}`);
   if (contactMethods.value[1]?.subtitle) lines.push(`EMAIL:${escapeVCard(contactMethods.value[1].subtitle)}`);
   // WhatsApp, when it is a different number from the phone (Apple-style label).
-  const waDigits = (contactMethods.value[2]?.href || '').replace(/^https:\/\/wa\.me\//, '');
-  const phoneDigits = String(contactMethods.value[0]?.subtitle || '').replace(/\D/g, '');
+  const waDigits = (primaryWhatsapp()?.href || '').replace(/^https:\/\/wa\.me\//, '');
+  const phoneDigits = String(primaryPhone()?.subtitle || '').replace(/\D/g, '');
   if (waDigits && !phoneDigits.endsWith(waDigits.slice(-9))) {
     lines.push(`item1.TEL;TYPE=CELL:+${waDigits}`, 'item1.X-ABLabel:WhatsApp');
   }
