@@ -570,15 +570,22 @@ const submitRefundDecision = async (action) => {
     }
   } catch (error) {
     console.error(`Failed to ${label} refund:`, error);
-    const errors = error?.data?.errors;
-    let detailMsg = error?.data?.message || error?.message || `Failed to ${label} refund`;
-    if (errors && typeof errors === "object") {
+    // $api is axios: the server's JSON is on error.response.data.
+    const body = error?.response?.data || error?.data || {};
+    const errors = body.errors;
+    let detailMsg = body.message || error?.message || `Failed to ${label} refund`;
+    if (errors && typeof errors === "object" && !body.message) {
       const firstField = Object.keys(errors)[0];
       if (firstField && Array.isArray(errors[firstField]) && errors[firstField][0]) {
         detailMsg = `${detailMsg}: ${errors[firstField][0]}`;
       }
     }
     $toast.error(detailMsg);
+    // A refused gateway refund is saved as failed; show its new state.
+    if (body.code === "gateway_refused") {
+      closeReview();
+      loadRefunds();
+    }
   } finally {
     processing.value = false;
   }

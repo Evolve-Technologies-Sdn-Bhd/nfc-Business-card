@@ -754,7 +754,9 @@ class PaymentService
             ];
             $fields['Signature'] = $this->generateRefundSignature($fields);
 
-            $response = Http::asForm()->post($refundUrl, $fields);
+            // Bounded, so a slow gateway is reported as a refusal instead of
+            // the request outliving PHP-FPM / Nginx and ending in a 502/504.
+            $response = Http::asForm()->connectTimeout(10)->timeout(25)->post($refundUrl, $fields);
 
             // Fiuu answers HTTP 200 even when it refuses a refund; the body
             // carries the outcome (Status "00" accepted, "22" pending at the
