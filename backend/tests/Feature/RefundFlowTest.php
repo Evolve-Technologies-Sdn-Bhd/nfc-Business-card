@@ -117,7 +117,7 @@ it('keeps the payment untouched when the gateway refuses the refund', function (
 
     $this->actingAs($admin, 'sanctum')
         ->postJson("/api/admin/payments/refunds/{$refund->refund_id}/process", ['action' => 'approve'])
-        ->assertStatus(502);
+        ->assertStatus(422)->assertJsonPath('code', 'gateway_refused');
 
     expect($refund->fresh()->status)->toBe('failed')
         ->and($refund->fresh()->failure_message)->toContain('not allowed')
@@ -137,7 +137,7 @@ it('signs the Fiuu refund call and lets the admin retry with a new RefID after a
     $refund = Refund::first();
     $url = "/api/admin/payments/refunds/{$refund->refund_id}/process";
 
-    $this->actingAs($admin, 'sanctum')->postJson($url, ['action' => 'approve'])->assertStatus(502);
+    $this->actingAs($admin, 'sanctum')->postJson($url, ['action' => 'approve'])->assertStatus(422);
     $this->actingAs($admin, 'sanctum')->postJson($url, ['action' => 'approve'])->assertOk();
 
     $sent = collect(Http::recorded())->map(fn ($pair) => $pair[0]->data())->values();

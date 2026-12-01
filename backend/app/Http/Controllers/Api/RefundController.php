@@ -250,11 +250,15 @@ class RefundController extends Controller
         if ($refund->status !== 'succeeded') {
             $this->audit($admin, 'refund_failed', "Refund {$refund->refund_id} failed at the gateway", $refund);
 
+            // 422, not 502: a 502 from the app is indistinguishable from the
+            // server being down, and Nginx / Cloudflare can replace its body,
+            // so the admin never saw why the gateway refused.
             return response()->json([
                 'success' => false,
+                'code' => 'gateway_refused',
                 'message' => 'The payment gateway did not accept the refund. It is marked as failed; nothing was changed on the payment.' . ($refund->failure_message ? ' Gateway said: ' . $refund->failure_message : ''),
                 'refund' => $this->present($refund),
-            ], 502);
+            ], 422);
         }
 
         // A cancellation sent from My Cards: the refunded card is cancelled,
