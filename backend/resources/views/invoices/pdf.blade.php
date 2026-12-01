@@ -201,8 +201,13 @@
             <tr><td class="k">Tax{{ (float) $invoice->tax_rate > 0 ? ' (' . rtrim(rtrim(number_format((float) $invoice->tax_rate, 2), '0'), '.') . '%)' : '' }}</td><td class="r">{{ $money($invoice->tax_amount) }}</td></tr>
         @endif
         <tr class="grand"><td>Total</td><td class="r">{{ $money($invoice->total_amount) }}</td></tr>
-        @if($status === 'paid')
+        @if(in_array($status, ['paid', 'refunded'], true))
             <tr><td class="k">Amount paid</td><td class="r">{{ $money($invoice->total_amount) }}</td></tr>
+        @endif
+        @if(!empty($meta['refunded_amount']) && (float) $meta['refunded_amount'] > 0)
+            <tr><td class="k">Refunded</td><td class="r">− {{ $money($meta['refunded_amount']) }}</td></tr>
+        @endif
+        @if($status === 'paid' && empty($meta['refunded_amount']))
             <tr><td class="k"><strong>Balance due</strong></td><td class="r"><strong>{{ $money(0) }}</strong></td></tr>
         @endif
     </table>

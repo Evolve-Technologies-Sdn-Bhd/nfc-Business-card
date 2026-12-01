@@ -261,6 +261,14 @@
                     {{ selectedRefund.transaction?.transaction_id || "N/A" }}
                   </dd>
                 </div>
+                <div v-if="selectedRefund.metadata?.invoice_number">
+                  <dt class="text-caption font-medium text-secondary-500">
+                    Invoice
+                  </dt>
+                  <dd class="font-mono text-body text-secondary-900">
+                    {{ selectedRefund.metadata.invoice_number }}
+                  </dd>
+                </div>
                 <div>
                   <dt class="text-caption font-medium text-secondary-500">
                     Provider
@@ -292,19 +300,42 @@
                 <p class="admin-form-section-desc">{{ selectedRefund.notes }}</p>
               </div>
 
+              <div class="rounded-lg border border-secondary-200 bg-secondary-50 px-3 py-2 text-body-sm text-secondary-700">
+                <template v-if="isGatewayRefund">
+                  Approving sends the money back through Fiuu to the customer's original payment method.
+                </template>
+                <template v-else>
+                  This was paid by bank transfer. Transfer the money to the customer first, then enter the
+                  transfer reference below to approve.
+                </template>
+                The card, order and plan are not changed automatically — adjust them in NFC Card Management if needed.
+              </div>
+
+              <div v-if="!isGatewayRefund">
+                <label class="admin-label" for="refund-payout-ref">Bank transfer reference</label>
+                <input
+                  id="refund-payout-ref"
+                  v-model="payoutReference"
+                  type="text"
+                  maxlength="100"
+                  class="admin-field font-mono"
+                  placeholder="e.g. MBB2612010012345"
+                />
+              </div>
+
               <div>
                 <label class="admin-label" for="refund-admin-notes">
-                  Admin notes
+                  Note to the customer
                 </label>
                 <textarea
                   id="refund-admin-notes"
                   v-model="notes"
                   rows="3"
-                  maxlength="500"
-                  placeholder="Optional notes for this decision…"
+                  maxlength="1000"
+                  placeholder="Required when rejecting; optional when approving."
                   class="admin-field"
                 ></textarea>
-                <p class="admin-hint">{{ (notes || "").length }}/500</p>
+                <p class="admin-hint">{{ (notes || "").length }}/1000 · sent to the customer with the decision</p>
               </div>
             </div>
 
@@ -380,6 +411,8 @@ let searchTimer = null;
 
 const selectedRefund = ref(null);
 const notes = ref("");
+const payoutReference = ref("");
+const isGatewayRefund = computed(() => (selectedRefund.value?.transaction?.provider || selectedRefund.value?.provider) === "fiuu");
 const itemsPerPage = ref(20);
 
 // Confirmation dialog state
@@ -470,6 +503,7 @@ const changeItemsPerPage = (perPage) => {
 const openReview = (refund) => {
   selectedRefund.value = refund;
   notes.value = "";
+  payoutReference.value = "";
 };
 
 const closeReview = () => {
@@ -479,11 +513,21 @@ const closeReview = () => {
 
 const process = (action) => {
   if (!selectedRefund.value) return;
+  if (action === "reject" && !notes.value.trim()) {
+    $toast.error("Add a note telling the customer why the refund is rejected");
+    return;
+  }
+  if (action === "approve" && !isGatewayRefund.value && !payoutReference.value.trim()) {
+    $toast.error("Enter the bank transfer reference for the money you sent back");
+    return;
+  }
 
   const message =
     action === "approve"
-      ? `Approve the refund of ${formatAmount(selectedRefund.value.amount, selectedRefund.value.currency)}? This will process the refund immediately.`
-      : `Reject this refund request? The refund will be cancelled.`;
+      ? (isGatewayRefund.value
+          ? `Approve the refund of ${formatAmount(selectedRefund.value.amount, selectedRefund.value.currency)}? Fiuu will return the money to the customer's payment method.`
+          : `Approve the refund of ${formatAmount(selectedRefund.value.amount, selectedRefund.value.currency)}? Confirm you have already transferred the money (reference ${payoutReference.value.trim()}).`)
+      : `Reject this refund request? The customer will be notified with your note.`;
 
   askConfirm(
     {
@@ -504,7 +548,7 @@ const submitRefundDecision = async (action) => {
   try {
     const response = await $api.post(
       `/admin/payments/refunds/${selectedRefund.value.refund_id}/process`,
-      { action, notes: notes.value || null }
+      { action, notes: notes.value || null, payout_reference: payoutReference.value.trim() || null }
     );
 
     if (response.success) {

@@ -364,6 +364,11 @@ Route::middleware(['auth:sanctum', EnsureEmailIsVerifiedWithGrace::class])->grou
         // Note: No DELETE endpoint - Business Admin can only view, not delete
     });
 
+    // Refund requests (customer): request for a paid invoice, list own requests.
+    Route::get('/refunds', [RefundController::class, 'index']);
+    Route::post('/refunds', [RefundController::class, 'store'])->middleware('throttle:10,1');
+    Route::get('/refunds/{refundId}', [RefundController::class, 'show']);
+
     // ✅ Invoice Routes (User)
     Route::prefix('invoices')->group(function () {
         Route::get('/', [InvoiceController::class, 'index']);
