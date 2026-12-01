@@ -49,6 +49,19 @@ it('issues an invoice when a pending payment is marked successful', function () 
         ->and(Storage::exists($invoice->pdf_path))->toBeTrue();
 });
 
+it('skips payments whose customer account was deleted, with a clear reason', function () {
+    $user = User::factory()->create();
+    $tx = invTestPaidTransaction($user);
+    $user->delete();
+
+    $tx->refresh()->update(['status' => 'succeeded']); // observer must not crash the payment update
+    expect(Invoice::count())->toBe(0);
+
+    $this->artisan('invoices:backfill')
+        ->expectsOutputToContain('no longer exists')
+        ->assertExitCode(0);
+});
+
 it('issues only one invoice per transaction', function () {
     $user = User::factory()->create();
     $tx = invTestPaidTransaction($user, ['status' => 'succeeded']);

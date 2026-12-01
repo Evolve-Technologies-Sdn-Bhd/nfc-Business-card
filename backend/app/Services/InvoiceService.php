@@ -46,6 +46,10 @@ class InvoiceService
 
         $transaction->loadMissing(['user', 'order.items']);
         $user = $transaction->user;
+        if (!$user) {
+            // Accounts are hard-deleted; their old payments have no one to bill.
+            throw new \RuntimeException("skipped: the customer account (user #{$transaction->user_id}) no longer exists, so there is no one to invoice");
+        }
         $paid = $transaction->status === 'succeeded';
         $paidAt = $paid ? ($transaction->order?->paid_at ?? $transaction->verified_at ?? $transaction->updated_at ?? now()) : null;
 
