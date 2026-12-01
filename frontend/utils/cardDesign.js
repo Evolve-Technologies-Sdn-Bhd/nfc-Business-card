@@ -13,6 +13,19 @@ export function qrImageUrl(value, { fg = '#000000', bg = '#ffffff', size = 400 }
   return `${QR_ENDPOINT}?size=${size}x${size}&margin=0&color=${color}&bgcolor=${bgcolor}&data=${encodeURIComponent(value || '')}`;
 }
 
+// ── Customer text fields ────────────────────────────────────
+// Link fields print without "https://" and "www." so they fit the card; every
+// renderer (designer previews, customer preview, print export) goes through
+// this so they all show the same text.
+const LINK_FIELDS = new Set(['website', 'linkedin', 'twitter', 'facebook', 'instagram']);
+
+export function cardFieldText(field, value) {
+  if (value == null || value === '') return '';
+  const text = String(value).trim();
+  if (!LINK_FIELDS.has(field)) return text;
+  return text.replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/$/, '');
+}
+
 /** What a QR element encodes for a given card's data. */
 export function qrValueFor(el, data = {}) {
   if (el?.field === PROFILE_QR_FIELD) return data?.profile_url || SAMPLE_PROFILE_URL;
@@ -387,7 +400,7 @@ export async function renderCardFace({ background, layout, data = {}, size, pxPe
       }
       continue;
     }
-    const value = el.field ? data[el.field] : '';
+    const value = el.field ? cardFieldText(el.field, data[el.field]) : '';
     if (value) drawTextOnCanvas(ctx, el, { pxPerMm, textOverride: String(value) });
   }
   return canvas;

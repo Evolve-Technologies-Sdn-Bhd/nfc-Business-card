@@ -25,12 +25,13 @@
 <script setup>
 import { computed, watch } from "vue";
 import { SAMPLE_CARD_DATA, SAMPLE_LOGO_URL } from "~/utils/cardSampleData";
-import { textBoxCss, ensureCardFonts, qrImageUrl, qrValueFor, PROFILE_QR_FIELD } from "~/utils/cardDesign";
+import { textBoxCss, ensureCardFonts, qrImageUrl, qrValueFor, cardFieldText, PROFILE_QR_FIELD } from "~/utils/cardDesign";
 
 const props = defineProps({
   template: { type: Object, required: true },
   side: { type: String, default: "front" }, // front | back
-  // { name, position, company, phone, email, website, address, logo }
+  // { name, position, company, phone, email, website, address, logo,
+  //   about, services, linkedin, twitter, facebook, instagram }
   data: { type: Object, default: null },
   // Artwork URL to use instead of the template's (e.g. a resized thumbnail)
   imageUrl: { type: String, default: "" },
@@ -61,7 +62,7 @@ const logo = computed(() => (props.data && props.data.logo) || SAMPLE_LOGO_URL);
 
 // Only data-bound elements are drawn: fixed text/images are already part of
 // the template artwork (see card-designer.vue), so drawing them would double up.
-const valueOf = (el) => (el.field ? source.value[el.field] || "" : "");
+const valueOf = (el) => (el.field ? cardFieldText(el.field, source.value[el.field]) : "");
 
 function boxStyle(el) {
   const { w, h } = size.value;

@@ -1881,6 +1881,12 @@ const designCardInfo = (d) => {
     website: v.website,
     address: v.address,
     companyLogo: v.logo,
+    companyBackground: v.about,
+    services: v.services,
+    linkedin: v.linkedin,
+    twitter: v.twitter,
+    facebook: v.facebook,
+    instagram: v.instagram,
   };
 };
 const designTemplate = (d) =>

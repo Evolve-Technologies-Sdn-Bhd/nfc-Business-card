@@ -42,6 +42,13 @@ const LEGACY_KEYS = [
 ];
 
 /**
+ * "add_on" while an existing subscriber orders another card from the
+ * dashboard: the funnel skips the plan step and checkout charges for the card
+ * only (the server confirms the subscription is still active on that plan).
+ */
+const ORDER_KIND_KEY = "onboarding.orderKind";
+
+/**
  * One-shot lock used by the plan step to auto-advance on a plan chosen earlier
  * on the pricing page (?plan=basic). Keyed by the plan value so browser Back or
  * a refresh never bounces the visitor forward a second time.
@@ -59,6 +66,7 @@ const OWNER_KEY = "onboarding.owner";
 export const clearOnboardingDraftLocal = () => {
   if (typeof window === "undefined") return;
   LEGACY_KEYS.forEach((key) => sessionStorage.removeItem(key));
+  sessionStorage.removeItem(ORDER_KIND_KEY);
   sessionStorage.removeItem(PLAN_AUTORUN_KEY);
   sessionStorage.removeItem(OWNER_KEY);
 };
@@ -71,6 +79,17 @@ export const useOnboardingFlow = () => {
   const draft = useState("onboarding.draft", () => ({}));
   const hydrated = useState("onboarding.hydrated", () => false);
   const owner = useState("onboarding.owner", () => null);
+  const orderKind = useState("onboarding.orderKind", () =>
+    process.client ? sessionStorage.getItem(ORDER_KIND_KEY) : null
+  );
+  const isAddOnOrder = computed(() => orderKind.value === "add_on");
+
+  const setOrderKind = (value) => {
+    orderKind.value = value || null;
+    if (!process.client) return;
+    if (value) sessionStorage.setItem(ORDER_KIND_KEY, value);
+    else sessionStorage.removeItem(ORDER_KIND_KEY);
+  };
 
   const currentOwner = () =>
     authStore.user?.id ? `u:${authStore.user.id}` : "guest";
@@ -91,6 +110,7 @@ export const useOnboardingFlow = () => {
     if (untaggedForUser || (stored && stored !== "guest" && stored !== me)) {
       clearOnboardingDraftLocal();
       plan.value = null;
+      orderKind.value = null;
       draft.value = {};
       hydrated.value = false;
       pendingFiles.value = { logo: null, front: null, back: null };
@@ -223,11 +243,33 @@ export const useOnboardingFlow = () => {
   };
 
   const setPlan = async (value) => {
+    // Picking a plan is a plan purchase, not an extra card.
+    setOrderKind(null);
     plan.value = value;
     await saveDraft();
   };
 
+  /**
+   * Start ordering another card on the plan the account already has. The
+   * card details from the last order are kept as a starting point; the
+   * design choice starts fresh.
+   */
+  const startAddOnOrder = async (accountPlan) => {
+    await hydrate();
+    plan.value = accountPlan;
+    const { selectedTemplate, designMethod, cardDesign, ...keep } = draft.value;
+    draft.value = keep;
+    if (process.client) {
+      ["selectedTemplate", "designMethod", "cardDesign"].forEach((key) =>
+        sessionStorage.removeItem(key)
+      );
+    }
+    setOrderKind("add_on");
+    await saveDraft();
+  };
+
   const clearDraft = async () => {
+    setOrderKind(null);
     plan.value = null;
     draft.value = {};
     hydrated.value = false;
@@ -360,6 +402,9 @@ export const useOnboardingFlow = () => {
     planForDesign,
     isGuest,
     pendingFiles,
+    orderKind,
+    isAddOnOrder,
+    startAddOnOrder,
     hydrate,
     setPlan,
     patchDraft,

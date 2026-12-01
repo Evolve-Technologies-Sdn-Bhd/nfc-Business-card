@@ -172,7 +172,7 @@
 </template>
 
 <script setup>
-import { textBoxCss, ensureCardFonts, qrImageUrl, qrValueFor, PROFILE_QR_FIELD } from "~/utils/cardDesign";
+import { textBoxCss, ensureCardFonts, qrImageUrl, qrValueFor, cardFieldText, PROFILE_QR_FIELD } from "~/utils/cardDesign";
 import { SAMPLE_LOGO_URL } from "~/utils/cardSampleData";
 import { computed, ref, watch } from "vue";
 
@@ -241,6 +241,12 @@ const FIELD_PLACEHOLDERS = {
   email: "Email address",
   website: "Website",
   address: "Address",
+  about: "Company background",
+  services: "Services offered",
+  linkedin: "LinkedIn",
+  twitter: "Twitter/X",
+  facebook: "Facebook",
+  instagram: "Instagram",
 };
 
 const usesTemplate = computed(() => props.designMethod !== "custom" && !!props.selectedTemplate);
@@ -271,6 +277,14 @@ function fieldValue(field) {
     case "email": return info.email;
     case "website": return website.value;
     case "address": return info.address;
+    // Premium "Back Side Information"
+    case "about": return info.companyBackground;
+    case "services": return info.services;
+    case "linkedin":
+    case "twitter":
+    case "facebook":
+    case "instagram":
+      return cardFieldText(field, info[field]);
     default: return "";
   }
 }

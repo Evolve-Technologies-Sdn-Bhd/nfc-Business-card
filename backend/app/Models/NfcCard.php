@@ -281,6 +281,18 @@ class NfcCard extends Model
         return in_array($this->status, ['shipped', 'delivered']);
     }
 
+    /**
+     * The customer asked to cancel this card (My Cards) and the refund is
+     * still being reviewed: production must wait for the decision.
+     */
+    public function pendingCancellationRefund(): ?Refund
+    {
+        return Refund::whereIn('status', ['pending', 'processing', 'failed'])
+            ->where('metadata->nfc_card_id', $this->id)
+            ->latest('id')
+            ->first();
+    }
+
     public function canCancel()
     {
         return !in_array($this->status, ['delivered', 'active', 'cancelled', 'expired']);

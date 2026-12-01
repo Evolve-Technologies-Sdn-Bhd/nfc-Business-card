@@ -166,6 +166,12 @@ const FIELD_LABELS = {
   address: "Address",
   logo: "Company logo",
   [PROFILE_QR_FIELD]: "Profile QR code",
+  about: "Company background (Premium)",
+  services: "Services offered (Premium)",
+  linkedin: "LinkedIn (Premium)",
+  twitter: "Twitter/X (Premium)",
+  facebook: "Facebook (Premium)",
+  instagram: "Instagram (Premium)",
 };
 const cap = (s) => (s ? String(s).charAt(0).toUpperCase() + String(s).slice(1) : "");
 const mm = (v) => (Math.round((Number(v) || 0) * 10) / 10).toString();

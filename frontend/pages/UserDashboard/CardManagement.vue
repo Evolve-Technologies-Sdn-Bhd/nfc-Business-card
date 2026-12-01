@@ -397,6 +397,36 @@
                           <Icon name="heroicons:chart-bar" class="h-4 w-4 mr-1" />
                           Analytics
                         </button>
+
+                        <!-- Cancel / refund: shown only when the Refund Policy allows it
+                             (server-side CardCancellationPolicy decides). -->
+                        <button
+                          v-if="cancelOption(card)?.eligible"
+                          @click="startCancel(card)"
+                          :disabled="cancelBusyId === card.id"
+                          class="btn btn-sm btn-outline btn-error w-full"
+                        >
+                          <Icon name="heroicons:x-circle" class="h-4 w-4 mr-1" />
+                          {{ cancelOption(card).action === 'cancel_order' ? 'Cancel order' : 'Cancel & request refund' }}
+                        </button>
+                      </div>
+
+                      <div
+                        v-if="cancelOption(card) && card.status !== 'cancelled'"
+                        class="mt-3 rounded-md border px-3 py-2 text-caption"
+                        :class="cancelOption(card).open_refund
+                          ? 'border-warning-200 bg-warning-50 text-warning-800'
+                          : 'border-secondary-200 bg-secondary-50 text-secondary-600'"
+                      >
+                        <p v-if="cancelOption(card).open_refund" class="font-semibold">
+                          Cancellation requested · {{ cancelOption(card).open_refund.refund_id }}
+                        </p>
+                        <p>{{ cancelOption(card).reason }}</p>
+                        <p class="mt-1">
+                          <NuxtLink :to="cancelOption(card).policy_url" target="_blank" class="font-medium underline">
+                            Refund policy{{ cancelOption(card).policy_section ? ` §${cancelOption(card).policy_section}` : '' }}
+                          </NuxtLink>
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -482,360 +512,6 @@
 
       </template>
     </div>
-
-    <!-- Order New Card Modal -->
-    <Transition name="modal">
-      <div v-if="showOrderModal" class="fixed inset-0 z-50 overflow-y-auto">
-        <div class="flex items-center justify-center min-h-screen px-4">
-          <div
-            class="fixed inset-0 bg-black bg-opacity-50"
-            @click="showOrderModal = false"
-          ></div>
-          <div class="bg-white rounded-lg max-w-xl w-full p-6 relative max-h-[90vh] overflow-y-auto">
-            <div class="flex items-center justify-between mb-5">
-              <h3 class="modal-title text-secondary-900">
-                Order New NFC Card
-              </h3>
-              <button
-                @click="showOrderModal = false"
-                class="text-secondary-400 hover:text-secondary-600"
-              >
-                <Icon name="heroicons:x-mark" class="h-6 w-6" />
-              </button>
-            </div>
-
-            <form @submit.prevent="submitOrder" class="space-y-5">
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div class="md:col-span-2">
-                  <label class="block text-label text-secondary-700 mb-1"
-                    >Card Owner</label
-                  >
-                  <input
-                    v-model="orderForm.card_owner"
-                    type="text"
-                    class="input w-full"
-                    required
-                  />
-                </div>
-                <div class="md:col-span-2">
-                  <label class="block text-label text-secondary-700 mb-1"
-                    >Billing Address</label
-                  >
-                  <textarea
-                    v-model="orderForm.billing_address"
-                    class="input w-full"
-                    rows="2"
-                    required
-                  ></textarea>
-                </div>
-                <div>
-                  <label class="block text-label text-secondary-700 mb-1"
-                    >Contact Number</label
-                  >
-                  <input
-                    v-model="orderForm.contact_number"
-                    type="tel"
-                    class="input w-full"
-                    required
-                  />
-                </div>
-                <div>
-                  <label class="block text-label text-secondary-700 mb-1"
-                    >Subscription Plan</label
-                  >
-                  <select
-                    v-model="orderForm.subscription_plan"
-                    class="input w-full"
-                    required
-                  >
-                    <option value="basic">Basic - $29/month</option>
-                    <option value="premium">Premium - $49/month</option>
-                    <option value="business">Business - $99/month</option>
-                  </select>
-                </div>
-              </div>
-
-              <div class="border-t border-secondary-200 pt-5">
-                <div class="flex items-center justify-between mb-3">
-                  <h4 class="card-title text-secondary-900 flex items-center">
-                    <Icon name="heroicons:swatch" class="h-5 w-5 mr-2 text-primary-600" />
-                    Card Design
-                  </h4>
-                  <div class="inline-flex rounded-lg bg-secondary-100 p-1">
-                    <button
-                      type="button"
-                      @click="designMode = 'template'"
-                      :class="[
-                        'px-4 py-1.5 rounded-md text-button transition-colors',
-                        designMode === 'template'
-                          ? 'bg-white text-primary-700 shadow-sm'
-                          : 'text-secondary-600 hover:text-secondary-900'
-                      ]"
-                    >
-                      Choose Template
-                    </button>
-                    <button
-                      type="button"
-                      @click="designMode = 'custom'"
-                      :class="[
-                        'px-4 py-1.5 rounded-md text-button transition-colors',
-                        designMode === 'custom'
-                          ? 'bg-white text-primary-700 shadow-sm'
-                          : 'text-secondary-600 hover:text-secondary-900'
-                      ]"
-                    >
-                      Upload Custom
-                    </button>
-                  </div>
-                </div>
-
-                <div v-if="designMode === 'template'" class="space-y-3">
-                  <div v-if="cardTemplatesLoading" class="text-center py-8 bg-secondary-50 rounded-lg border border-secondary-200">
-                    <div class="spinner mx-auto mb-2"></div>
-                    <p class="text-helper">Loading designs...</p>
-                  </div>
-                  <template v-else-if="cardTemplates.length > 0">
-                    <div class="flex justify-end">
-                      <CardSideToggle v-model="templateSide" />
-                    </div>
-                    <div class="grid grid-cols-2 md:grid-cols-3 gap-3 max-h-[360px] overflow-y-auto pr-1">
-                      <label
-                        v-for="tpl in cardTemplates"
-                        :key="tpl.id"
-                        :class="[
-                          'group relative cursor-pointer rounded-xl border-2 overflow-hidden bg-white transition-all',
-                          orderForm.card_template_id === tpl.id
-                            ? 'border-primary-500 ring-4 ring-primary-100'
-                            : 'border-secondary-200 hover:border-primary-300'
-                        ]"
-                      >
-                        <input
-                          type="radio"
-                          name="card_template"
-                          :value="tpl.id"
-                          v-model="orderForm.card_template_id"
-                          class="sr-only"
-                        />
-                        <div class="bg-secondary-100 overflow-hidden">
-                          <CardTemplateFlip :template="tpl" :side="templateSide" />
-                        </div>
-                        <div class="p-3">
-                          <p
-                            :class="[
-                              'text-body font-semibold truncate',
-                              orderForm.card_template_id === tpl.id
-                                ? 'text-primary-700'
-                                : 'text-secondary-900'
-                            ]"
-                          >
-                            {{ tpl.name }}
-                          </p>
-                          <p class="text-helper mt-0.5 line-clamp-2" v-if="tpl.description">
-                            {{ tpl.description }}
-                          </p>
-                          <div class="flex items-center gap-1 mt-2">
-                            <span
-                              v-if="tpl.category"
-                              class="inline-flex items-center px-2 py-0.5 rounded-full text-badge bg-secondary-100 text-secondary-700 capitalize"
-                            >
-                              {{ tpl.category }}
-                            </span>
-                          </div>
-                        </div>
-                        <div
-                          v-if="orderForm.card_template_id === tpl.id"
-                          class="absolute top-2 right-2 h-6 w-6 rounded-full bg-primary-500 flex items-center justify-center shadow"
-                        >
-                          <Icon name="heroicons:check" class="h-4 w-4 text-white" />
-                        </div>
-                      </label>
-                    </div>
-                    <CardTemplatePreview
-                      v-if="selectedCardTemplate"
-                      :template="selectedCardTemplate"
-                    />
-                  </template>
-                  <div v-else class="text-center py-8 bg-secondary-50 rounded-lg border border-secondary-200 border-dashed">
-                    <Icon name="heroicons:photo" class="h-10 w-10 text-secondary-300 mx-auto mb-2" />
-                    <p class="text-body font-medium text-secondary-700">No templates available</p>
-                    <p class="text-helper mt-1">Try switching plan or use Upload Custom</p>
-                  </div>
-                  <p class="text-helper flex items-center">
-                    <Icon name="heroicons:information-circle" class="h-3.5 w-3.5 mr-1" />
-                    You will be able to customize the profile content after payment is verified.
-                  </p>
-                </div>
-
-                <div v-else class="space-y-3">
-                  <div>
-                    <label class="block text-label text-secondary-700 mb-2">
-                      Front Design
-                      <span class="text-danger-500 ml-1">*</span>
-                    </label>
-                    <div
-                      :class="[
-                        'border-2 border-dashed rounded-lg p-5 text-center transition-colors cursor-pointer',
-                        customDesignFront
-                          ? 'border-primary-400 bg-primary-50/40'
-                          : 'border-secondary-300 hover:border-primary-400 hover:bg-primary-50/30'
-                      ]"
-                      @click="$refs.customFrontInput.click()"
-                    >
-                      <input
-                        ref="customFrontInput"
-                        type="file"
-                        class="hidden"
-                        accept="image/jpeg,image/png,application/pdf"
-                        @change="(e) => { const f = e.target.files; customDesignFront = f && f[0] ? markRaw(f[0]) : null; }"
-                      />
-                      <Icon
-                        v-if="!customDesignFront"
-                        name="heroicons:cloud-arrow-up"
-                        class="h-9 w-9 text-secondary-400 mx-auto mb-2"
-                      />
-                      <div v-if="!customDesignFront" class="space-y-0.5">
-                        <p class="text-body font-medium text-secondary-700">
-                          Click to upload front design
-                        </p>
-                        <p class="text-helper">
-                          JPG / PNG / PDF. Max 10MB
-                        </p>
-                      </div>
-                      <div v-else class="space-y-1">
-                        <div class="flex items-center justify-center gap-2 text-body">
-                          <Icon name="heroicons:document" class="h-5 w-5 text-primary-600 shrink-0" />
-                          <span class="font-medium text-secondary-800 truncate max-w-[240px]">
-                            {{ customDesignFront?.name }}
-                          </span>
-                        </div>
-                        <p class="text-helper">
-                          {{ customDesignFront?.size != null ? (customDesignFront.size / 1024).toFixed(1) + ' KB' : '' }}
-                        </p>
-                        <button
-                          type="button"
-                          class="text-helper font-medium text-danger-600 hover:text-danger-800 mt-1"
-                          @click.stop="customDesignFront = null"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label class="block text-label text-secondary-700 mb-2">
-                      Back Design
-                      <span class="text-secondary-400 font-normal text-caption ml-1">(Optional)</span>
-                    </label>
-                    <div
-                      :class="[
-                        'border-2 border-dashed rounded-lg p-5 text-center transition-colors cursor-pointer',
-                        customDesignBack
-                          ? 'border-primary-400 bg-primary-50/40'
-                          : 'border-secondary-300 hover:border-primary-400 hover:bg-primary-50/30'
-                      ]"
-                      @click="$refs.customBackInput.click()"
-                    >
-                      <input
-                        ref="customBackInput"
-                        type="file"
-                        class="hidden"
-                        accept="image/jpeg,image/png,application/pdf"
-                        @change="(e) => { const f = e.target.files; customDesignBack = f && f[0] ? markRaw(f[0]) : null; }"
-                      />
-                      <Icon
-                        v-if="!customDesignBack"
-                        name="heroicons:cloud-arrow-up"
-                        class="h-9 w-9 text-secondary-400 mx-auto mb-2"
-                      />
-                      <div v-if="!customDesignBack" class="space-y-0.5">
-                        <p class="text-body font-medium text-secondary-700">
-                          Click to upload back design
-                        </p>
-                        <p class="text-helper">
-                          JPG / PNG / PDF. Max 10MB
-                        </p>
-                      </div>
-                      <div v-else class="space-y-1">
-                        <div class="flex items-center justify-center gap-2 text-body">
-                          <Icon name="heroicons:document" class="h-5 w-5 text-primary-600 shrink-0" />
-                          <span class="font-medium text-secondary-800 truncate max-w-[240px]">
-                            {{ customDesignBack?.name }}
-                          </span>
-                        </div>
-                        <p class="text-helper">
-                          {{ customDesignBack?.size != null ? (customDesignBack.size / 1024).toFixed(1) + ' KB' : '' }}
-                        </p>
-                        <button
-                          type="button"
-                          class="text-helper font-medium text-danger-600 hover:text-danger-800 mt-1"
-                          @click.stop="customDesignBack = null"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <label class="block text-label text-secondary-700 mb-1"
-                  >Design Notes / Instructions <span class="text-secondary-400 font-normal text-caption">(Optional)</span></label
-                >
-                <textarea
-                  v-model="orderForm.design_notes"
-                  class="input w-full"
-                  rows="2"
-                  placeholder="Any special instructions for printing, colors, typography, etc."
-                ></textarea>
-              </div>
-
-              <div class="border-t border-secondary-200 pt-4 space-y-4">
-                <div>
-                  <label class="block text-label text-secondary-700 mb-1"
-                    >Shipping Address <span class="text-secondary-400 font-normal text-caption">(Optional)</span></label
-                  >
-                  <textarea
-                    v-model="orderForm.shipping_address"
-                    class="input w-full"
-                    rows="2"
-                  ></textarea>
-                </div>
-                <div>
-                  <label class="block text-label text-secondary-700 mb-1"
-                    >Order Notes <span class="text-secondary-400 font-normal text-caption">(Optional)</span></label
-                  >
-                  <textarea
-                    v-model="orderForm.notes"
-                    class="input w-full"
-                    rows="2"
-                  ></textarea>
-                </div>
-              </div>
-
-              <div class="flex items-center justify-end space-x-3 pt-2">
-                <button
-                  type="button"
-                  @click="showOrderModal = false"
-                  class="btn btn-outline"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  class="btn btn-primary"
-                  :disabled="orderLoading || (designMode === 'custom' && !customDesignFront) || (designMode === 'template' && !orderForm.card_template_id)"
-                >
-                  <div v-if="orderLoading" class="spinner mr-2"></div>
-                  Place Order
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      </div>
-    </Transition>
 
     <!-- Card Details Modal (Read-only) -->
     <Transition name="modal">
@@ -1319,6 +995,15 @@
       </div>
     </Transition>
 
+    <CardCancelDialog
+      :show="!!cancelDialogCard"
+      :card="cancelDialogCard"
+      :option="cancelDialogCard ? cancelOption(cancelDialogCard) : null"
+      :reasons="cancelReasons || undefined"
+      @close="cancelDialogCard = null"
+      @submitted="refreshAfterCancel"
+    />
+
     <AdminConfirmDialog
       v-model="confirmState.open"
       :title="confirmState.title"
@@ -1332,7 +1017,6 @@
 </template>
 
 <script setup>
-import { markRaw, toRaw } from "vue";
 import { useAuthStore } from "~/stores/auth";
 
 // Layout
@@ -1343,13 +1027,12 @@ definePageMeta({
 // Stores
 const authStore = useAuthStore();
 const { $toast, $api } = useNuxtApp();
+const { startAddOnOrder } = useOnboardingFlow();
 
 // Reactive data
 const loading = ref(true);
 const nfcCards = ref([]);
 const subscriptionData = ref(null);
-const showOrderModal = ref(false);
-const orderLoading = ref(false);
 const showCardDetailsModal = ref(false);
 const selectedCard = ref(null);
 const expandedCardId = ref(null);
@@ -1462,29 +1145,6 @@ const getCardApiIdentifier = (card) => {
   }
   return card.nfc_card_id || card.id;
 };
-
-const orderForm = ref({
-  card_owner: "",
-  billing_address: "",
-  contact_number: "",
-  subscription_plan: "premium",
-  shipping_address: "",
-  notes: "",
-  card_template_id: null,
-  is_custom_design: false,
-  design_notes: "",
-});
-
-const cardTemplates = ref([]);
-const cardTemplatesLoading = ref(false);
-const designMode = ref('template');
-// Which face the template grid shows (CardSideToggle)
-const templateSide = ref('front');
-const selectedCardTemplate = computed(
-  () => cardTemplates.value.find((t) => String(t.id) === String(orderForm.value.card_template_id)) || null
-);
-const customDesignFront = ref(null);
-const customDesignBack = ref(null);
 
 // Payment Proof Upload State
 const showPaymentProofModal = ref(false);
@@ -1679,112 +1339,27 @@ const upgradeToPremium = () => {
   navigateTo("/Onboarding/plan");
 };
 
-const loadCardTemplates = async (plan) => {
-  cardTemplatesLoading.value = true;
-  try {
-    const res = await $api.get("/card-templates", { plan });
-    if (res?.success && Array.isArray(res.data)) {
-      cardTemplates.value = res.data;
-    } else {
-      cardTemplates.value = [];
-    }
-  } catch (e) {
-    console.error("Failed to load card templates:", e);
-    cardTemplates.value = [];
-  } finally {
-    cardTemplatesLoading.value = false;
+// Another card goes through the same design → checkout flow as the first
+// one. While the subscription is active the checkout charges for the card
+// only (the server confirms it); a lapsed plan has to be chosen again, and
+// Business team cards come out of the company quota on the team page.
+const orderNewCard = async () => {
+  const status = subscriptionData.value;
+  const plan = String(status?.subscription_plan || authStore.user?.subscription_plan || "").toLowerCase();
+  const active = status ? !!status.subscription_active : !!authStore.user?.subscription_active;
+
+  if (plan === "business") {
+    navigateTo("/UserDashboard/UserManagement/BusinessPlanUser/BusinessCardManagement");
+    return;
   }
-};
-
-const orderNewCard = () => {
-  const user = authStore.user;
-  orderForm.value.card_owner = user?.full_name || "";
-  orderForm.value.contact_number = user?.phone || "";
-  orderForm.value.card_template_id = null;
-  orderForm.value.is_custom_design = false;
-  orderForm.value.design_notes = "";
-  designMode.value = "template";
-  customDesignFront.value = null;
-  customDesignBack.value = null;
-  showOrderModal.value = true;
-  void loadCardTemplates(orderForm.value.subscription_plan);
-};
-
-watch(() => orderForm.value.subscription_plan, (newPlan) => {
-  if (showOrderModal.value && newPlan) {
-    void loadCardTemplates(newPlan);
-  }
-});
-
-const submitOrder = async () => {
-  const useCustom = designMode.value === "custom";
-  orderForm.value.is_custom_design = useCustom;
-  if (!useCustom) {
-    orderForm.value.is_custom_design = false;
+  if (!active || !["basic", "premium"].includes(plan)) {
+    $toast.info("Your plan is not active. Choose a plan to order a card.");
+    navigateTo("/Onboarding/plan");
+    return;
   }
 
-  const hasFiles = !!(customDesignFront.value || customDesignBack.value);
-
-  orderLoading.value = true;
-  try {
-    let response;
-
-    if (useCustom && hasFiles) {
-      const formData = new FormData();
-      formData.append("card_owner", orderForm.value.card_owner);
-      formData.append("billing_address", orderForm.value.billing_address);
-      formData.append("contact_number", orderForm.value.contact_number);
-      formData.append("subscription_plan", orderForm.value.subscription_plan);
-      formData.append("purchase_amount", String(getPlanPrice(orderForm.value.subscription_plan)));
-      formData.append("shipping_address", orderForm.value.shipping_address || "");
-      formData.append("notes", orderForm.value.notes || "");
-      formData.append("is_custom_design", "1");
-      if (orderForm.value.design_notes) {
-        formData.append("design_notes", orderForm.value.design_notes);
-      }
-      if (customDesignFront.value) {
-        formData.append("custom_design_front", toRaw(customDesignFront.value), customDesignFront.value.name);
-      }
-      if (customDesignBack.value) {
-        formData.append("custom_design_back", toRaw(customDesignBack.value), customDesignBack.value.name);
-      }
-      response = await $api.post("/nfc-cards", formData);
-    } else {
-      const payload = {
-        ...orderForm.value,
-        card_template_id: useCustom ? null : orderForm.value.card_template_id,
-        is_custom_design: useCustom,
-        purchase_amount: getPlanPrice(orderForm.value.subscription_plan),
-      };
-      if (useCustom && orderForm.value.design_notes) {
-        payload.design_notes = orderForm.value.design_notes;
-      }
-      response = await $api.post("/nfc-cards", payload);
-    }
-
-    if (response.success) {
-      $toast.success("NFC card order placed successfully!");
-      showOrderModal.value = false;
-      await loadNfcCards();
-      await loadSubscriptionStatus();
-    }
-  } catch (error) {
-    if (
-      error.response?.status === 403 &&
-      error.response?.data?.upgrade_required
-    ) {
-      $toast.error("This feature requires a Premium subscription");
-    } else if (error.response?.data?.errors) {
-      const errs = error.response.data.errors;
-      const first = Object.values(errs)[0];
-      $toast.error(Array.isArray(first) ? first[0] : String(first));
-    } else {
-      $toast.error("Failed to place order");
-      console.error("Order error:", error);
-    }
-  } finally {
-    orderLoading.value = false;
-  }
+  await startAddOnOrder(plan);
+  navigateTo("/Onboarding/design");
 };
 
 const editCard = (card) => {
@@ -1886,6 +1461,63 @@ const deactivateCard = async (card) => {
   } catch (error) {
     $toast.error("Failed to deactivate card");
     console.error("Deactivate error:", error);
+  }
+};
+
+// ─── Cancel order / request refund (Refund Policy, checked by the server) ───
+const cancellationOptions = ref({});
+const cancelReasons = ref(null);
+const cancelDialogCard = ref(null);
+const cancelBusyId = ref(null);
+
+const cancelOption = (card) => cancellationOptions.value?.[card?.id] || null;
+
+const loadCancellationOptions = async () => {
+  try {
+    const response = await $api.get("/nfc-cards/cancellation-options");
+    if (response?.success) {
+      cancellationOptions.value = response.options || {};
+      cancelReasons.value = response.reasons || null;
+    }
+  } catch (error) {
+    // Without options no cancel button shows; the rest of the page still works.
+    console.error("Failed to load cancellation options:", error);
+  }
+};
+
+const refreshAfterCancel = async () => {
+  _invalidateNfcCardsCache();
+  await Promise.all([loadNfcCards(), loadCancellationOptions()]);
+};
+
+const startCancel = async (card) => {
+  const option = cancelOption(card);
+  if (!option?.eligible) return;
+
+  if (option.action === "request_refund") {
+    cancelDialogCard.value = card;
+    return;
+  }
+
+  // Unpaid order: nothing to refund, a confirmation is enough.
+  const ok = await askConfirm({
+    title: "Cancel this order?",
+    message: "You have not paid for this card yet, so you will not be charged. This cannot be undone; you can place a new order any time.",
+    confirmLabel: "Cancel order",
+    tone: "danger",
+  });
+  if (!ok) return;
+
+  cancelBusyId.value = card.id;
+  try {
+    const response = await $api.post(`/nfc-cards/${card.id}/cancel`, {});
+    $toast.success(response?.message || "Order cancelled");
+    await refreshAfterCancel();
+  } catch (error) {
+    $toast.error(error?.data?.message || "The order could not be cancelled");
+    await loadCancellationOptions();
+  } finally {
+    cancelBusyId.value = null;
   }
 };
 
@@ -2090,15 +1722,6 @@ const getCardStatusLabel = (card) => {
   return fallback[card?.status] || String(card?.status || "Unknown");
 };
 
-const getPlanPrice = (plan) => {
-  const prices = {
-    basic: 29.0,
-    premium: 49.0,
-    business: 99.0,
-  };
-  return prices[plan] || 49.0;
-};
-
 const formatDate = (date) => {
   if (!date) return "N/A";
   return new Date(date).toLocaleDateString();
@@ -2162,6 +1785,7 @@ onMounted(async () => {
     await Promise.all([
       loadSubscriptionStatus(),
       loadNfcCards(),
+      loadCancellationOptions(),
     ]);
   } finally {
     // Centralized: dismiss loading spinner regardless of partial failures

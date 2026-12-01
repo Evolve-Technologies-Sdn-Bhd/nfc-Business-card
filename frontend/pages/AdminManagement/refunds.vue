@@ -269,6 +269,16 @@
                     {{ selectedRefund.metadata.invoice_number }}
                   </dd>
                 </div>
+                <div v-if="selectedRefund.metadata?.cancel_card_on_approval" class="sm:col-span-2">
+                  <dt class="text-caption font-medium text-secondary-500">
+                    Card cancellation
+                  </dt>
+                  <dd class="text-body text-warning-800">
+                    Sent from My Cards for card
+                    <span class="font-mono">{{ selectedRefund.metadata.card_reference }}</span>.
+                    Approving cancels the card; production is on hold until you decide.
+                  </dd>
+                </div>
                 <div>
                   <dt class="text-caption font-medium text-secondary-500">
                     Provider
