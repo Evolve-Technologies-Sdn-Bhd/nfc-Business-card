@@ -173,3 +173,21 @@ it('requires a reason to reject and tells the customer', function () {
     // A declined request does not block a new one.
     rfRequest($this, $user, Invoice::find($refund->metadata['invoice_id']))->assertCreated();
 });
+
+it('sends Fiuu refunds to the fiuu.com refund API and shows a readable gateway error', function () {
+    config(['payment.providers.fiuu.sandbox' => false, 'payment.providers.fiuu.refund_url' => null]);
+    Http::fake(['*' => Http::response('<br /><b>Parse error</b>: syntax error', 200)]);
+    $user = User::factory()->create();
+    $admin = rfAdmin();
+    $invoice = rfPaidInvoice($user, 'fiuu');
+    rfRequest($this, $user, $invoice);
+    $refund = Refund::first();
+
+    $this->actingAs($admin, 'sanctum')
+        ->postJson("/api/admin/payments/refunds/{$refund->refund_id}/process", ['action' => 'approve'])
+        ->assertStatus(422)
+        ->assertJsonPath('code', 'gateway_refused');
+
+    Http::assertSent(fn ($request) => $request->url() === 'https://api.fiuu.com/RMS/API/refundAPI/index.php');
+    expect($refund->fresh()->failure_message)->toBe('Fiuu returned HTTP 200: Parse error: syntax error');
+});
