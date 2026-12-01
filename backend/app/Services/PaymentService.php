@@ -427,7 +427,9 @@ class PaymentService
 
         $order = Order::create(array_merge([
             'user_id' => $user->id,
-            'type' => Order::TYPE_CARD,
+            'type' => ($metadata['order_kind'] ?? null) === CheckoutPricingService::KIND_RENEWAL
+                ? Order::TYPE_SUBSCRIPTION
+                : Order::TYPE_CARD,
             'status' => Order::STATUS_PENDING,
             'currency' => $transaction->currency ?? config('payment.currency', 'MYR'),
             'subtotal' => $subtotal,

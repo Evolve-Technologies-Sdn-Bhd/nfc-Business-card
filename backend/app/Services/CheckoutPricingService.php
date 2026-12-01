@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\CardType;
 use App\Models\CheckoutSetting;
 use App\Models\PlanPrice;
+use App\Models\Subscription;
 use App\Models\User;
 use Illuminate\Validation\ValidationException;
 
@@ -23,6 +24,78 @@ class CheckoutPricingService
     public const KIND_ADD_ON = 'add_on';
     public const KIND_UPGRADE = 'upgrade';
     public const KIND_DOWNGRADE = 'downgrade';
+    public const KIND_RENEWAL = 'renewal';
+
+    /**
+     * Renewing the customer's own plan: the plan price only, no card. The new
+     * period starts when the current one ends (early renewal adds on), or now
+     * when it has already ended.
+     *
+     * @return array{can_renew: bool, reason: ?string, subscription_id: ?int, plan: ?string,
+     *               plan_price: float, currency: string, status: ?string,
+     *               current_period_end: ?string, cancelled_at: ?string, new_period_end: ?string}
+     */
+    public function renewalQuote(User $user): array
+    {
+        $subscription = Subscription::where('user_id', $user->id)
+            ->latest('created_at')
+            ->latest('id')
+            ->first();
+
+        $quote = [
+            'can_renew' => false,
+            'reason' => null,
+            'subscription_id' => $subscription?->id,
+            'plan' => $subscription ? strtolower((string) $subscription->plan_type) : null,
+            'plan_price' => 0.0,
+            'currency' => $subscription?->currency ?: config('payment.currency', 'MYR'),
+            'status' => $subscription?->status,
+            'current_period_end' => $subscription?->current_period_end?->toIso8601String(),
+            'cancelled_at' => $subscription?->cancelled_at?->toIso8601String(),
+            'new_period_end' => null,
+        ];
+
+        if (!$subscription) {
+            return ['reason' => 'You have no plan to renew. Choose a plan to get started.'] + $quote;
+        }
+        // Business is set up and billed by NFCGo; Free has nothing to pay for.
+        if (!in_array($quote['plan'], ['basic', 'premium'], true)) {
+            return ['reason' => 'This plan is renewed through NFCGo. Please contact support.'] + $quote;
+        }
+
+        $price = PlanPrice::active()->where('plan_type', $quote['plan'])->first();
+        if (!$price) {
+            return ['reason' => 'This plan can no longer be renewed. Please choose another plan.'] + $quote;
+        }
+
+        $start = $this->renewalStart($subscription);
+
+        return array_merge($quote, [
+            'can_renew' => true,
+            'plan_price' => round((float) $price->price, 2),
+            'currency' => $price->currency ?: $quote['currency'],
+            'new_period_end' => $this->addInterval($start, $subscription->interval)->toIso8601String(),
+        ]);
+    }
+
+    /** When a renewal's paid period begins. */
+    public function renewalStart(Subscription $subscription): \Illuminate\Support\Carbon
+    {
+        $end = $subscription->current_period_end;
+
+        return in_array($subscription->status, ['active', 'past_due'], true) && $end && $end->isFuture()
+            ? $end->copy()
+            : now();
+    }
+
+    public function addInterval(\Illuminate\Support\Carbon $from, ?string $interval): \Illuminate\Support\Carbon
+    {
+        return match (strtolower((string) $interval)) {
+            'monthly' => $from->copy()->addMonth(),
+            'weekly' => $from->copy()->addWeek(),
+            default => $from->copy()->addYear(),
+        };
+    }
 
     /**
      * What buying $targetPlan means for this account right now.

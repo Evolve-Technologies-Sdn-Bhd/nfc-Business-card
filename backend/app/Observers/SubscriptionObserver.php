@@ -92,13 +92,25 @@ class SubscriptionObserver
                 $payload['subscription_end_date'] = $endDate;
             }
 
-            User::withoutTimestamps(static function () use ($userId, $plan, $payload) {
+            // Cards follow the plan the customer is paying for right now. A
+            // past_due subscription keeps its plan while dunning retries (grace);
+            // once nothing is active or past due (cancelled, expired, suspended)
+            // the cards drop to Free. They used to keep the last paid plan, so a
+            // cancelled customer kept every paid feature on their profile.
+            $pastDue = $user->subscriptions->firstWhere('status', 'past_due');
+            $cardPlan = match (true) {
+                $active !== null => $plan,
+                $pastDue !== null && !empty($pastDue->plan_type) => strtolower($pastDue->plan_type),
+                default => 'free',
+            };
+
+            User::withoutTimestamps(static function () use ($userId, $cardPlan, $payload) {
                 User::where('id', $userId)->update($payload);
                 \App\Models\NfcCard::where('user_id', $userId)->update([
-                    'subscription_plan' => $plan,
+                    'subscription_plan' => $cardPlan,
                 ]);
                 \App\Models\NfcCard::where('business_account_id', $userId)->update([
-                    'subscription_plan' => $plan,
+                    'subscription_plan' => $cardPlan,
                 ]);
             });
         } catch (\Throwable $e) {

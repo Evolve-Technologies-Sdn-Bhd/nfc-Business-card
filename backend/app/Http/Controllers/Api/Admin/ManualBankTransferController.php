@@ -151,6 +151,12 @@ class ManualBankTransferController extends Controller
                     }
                 }
 
+                // Fulfil the checkout order it paid for (cards, subscription,
+                // renewal), exactly as a confirmed online payment does. Only the
+                // Fiuu webhooks did this, so an approved transfer never created
+                // the cards or the subscription. Idempotent (orders.fulfilled_at).
+                app(\App\Services\OrderFulfilmentService::class)->fulfilForTransaction($transaction->fresh());
+
                 Log::info('Manual bank transfer approved', [
                     'transaction_id' => $transaction->transaction_id,
                     'admin_id' => $admin->id,

@@ -171,6 +171,15 @@ class PaymentController extends Controller
         ]);
     }
 
+    /** Price and dates for renewing the signed-in account's plan. */
+    public function renewalQuote(Request $request)
+    {
+        return response()->json([
+            'success' => true,
+            'data' => app(\App\Services\CheckoutPricingService::class)->renewalQuote($request->user()),
+        ]);
+    }
+
     /**
      * Initiate a payment
      */
@@ -220,6 +229,43 @@ class PaymentController extends Controller
         // Onboarding card checkout: price it on the server and refuse an amount
         // that doesn't match, instead of trusting the prices the client sent.
         $metadata = is_array($data['metadata'] ?? null) ? $data['metadata'] : [];
+
+        // Renewing the account's own plan: plan price only, no card. Priced
+        // and checked here like a card checkout.
+        if (($metadata['order_kind'] ?? null) === \App\Services\CheckoutPricingService::KIND_RENEWAL) {
+            $pricing = app(\App\Services\CheckoutPricingService::class);
+            $renewal = $pricing->renewalQuote(auth()->user());
+
+            if (!$renewal['can_renew']) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'cannot_renew',
+                    'message' => $renewal['reason'],
+                ], 422);
+            }
+
+            $expected = round($renewal['plan_price'] + $pricing->railFee($renewal['plan_price'], $request->payment_rail), 2);
+            if (abs($expected - (float) $request->amount) > 0.015) {
+                return response()->json([
+                    'success' => false,
+                    'code' => 'price_changed',
+                    'message' => 'Prices have changed since this page was loaded. Please refresh the page and try again.',
+                    'expected_amount' => $expected,
+                ], 422);
+            }
+
+            $data['amount'] = $expected;
+            // Only server-decided values: the client cannot pick the plan or period.
+            $data['metadata'] = [
+                'order_kind' => \App\Services\CheckoutPricingService::KIND_RENEWAL,
+                'plan' => $renewal['plan'],
+                'plan_price' => $renewal['plan_price'],
+                'renew_subscription_id' => $renewal['subscription_id'],
+            ];
+            $data['description'] = ucfirst($renewal['plan']) . ' plan renewal';
+            $metadata = [];
+        }
+
         $isCardCheckout = array_key_exists('plan', $metadata)
             || array_key_exists('card_quantity', $metadata)
             || array_key_exists('card_type_id', $metadata);

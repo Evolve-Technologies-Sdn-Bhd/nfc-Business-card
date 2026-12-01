@@ -214,7 +214,10 @@ class Subscription extends Model
      */
     public function scopeDueForBilling($query)
     {
+        // A subscription cancelled at period end is not billed again; the
+        // subscriptions:end-cancelled job ends it instead.
         return $query->where('status', 'active')
+            ->whereNull('cancelled_at')
             ->where('next_billing_date', '<=', now());
     }
 

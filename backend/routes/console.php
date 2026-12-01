@@ -27,6 +27,9 @@ Artisan::command('inspire', function () {
 // (interim job — can be removed 30-60 days after the SSoT migration goes live)
 Schedule::command('subscriptions:sync-user-columns')->hourlyAt(17);
 
+// Daily 00:01 — end subscriptions cancelled at period end (cards drop to Free)
+Schedule::command('subscriptions:end-cancelled')->dailyAt('00:01');
+
 // Daily 00:05 — automatic subscription renewals for rows whose next_billing_date == today
 Schedule::command('subscriptions:process-renewals')->dailyAt('00:05');
 

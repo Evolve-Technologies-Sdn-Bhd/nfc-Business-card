@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Models\Notification;
+use App\Services\NotificationService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 
@@ -48,13 +49,16 @@ class SendSubscriptionExpiryReminders extends Command
                 $sentBatches = $metadata['reminders'] ?? [];
                 $dirty = false;
 
-                // --------- Renewal reminders (against next_billing_date) ------------
-                if ($sub->next_billing_date) {
-                    $daysUntil = max(0, (int) now()->startOfDay()->diffInDays($sub->next_billing_date->startOfDay(), false));
+                // --------- Plan-ending reminders ------------------------------------
+                // The plan ends on its cancellation date, or else when the paid
+                // period runs out (there is no automatic charge).
+                $endsAt = $sub->cancelled_at ?? $sub->next_billing_date;
+                if ($endsAt) {
+                    $daysUntil = max(0, (int) now()->startOfDay()->diffInDays($endsAt->startOfDay(), false));
                     foreach ([7, 3, 1] as $window) {
                         $key = "renewal_{$window}d";
                         if ($daysUntil === $window && !($sentBatches[$key] ?? false)) {
-                            $this->sendRenewal($user, $sub, $window);
+                            $this->sendRenewal($user, $sub, $window, $endsAt);
                             $sentBatches[$key] = now()->toIso8601String();
                             $sentRenewal++;
                             $dirty = true;
@@ -100,28 +104,24 @@ class SendSubscriptionExpiryReminders extends Command
         return Command::SUCCESS;
     }
 
-    private function sendRenewal(User $user, Subscription $sub, int $days): void
+    /**
+     * "Your plan ends on …": renew before then, or the cards move to Free.
+     * A customer who cancelled is told it ends and how to keep it instead.
+     * Sent through NotificationService, so it is e-mailed as well.
+     */
+    private function sendRenewal(User $user, Subscription $sub, int $days, \Carbon\CarbonInterface $endsAt): void
     {
-        $title = 'Upcoming Subscription Payment';
-        if ($days === 1) {
-            $msg = "Your {$sub->plan_name} subscription will be charged today. Please ensure your payment method is active.";
-        } else {
-            $msg = "Your {$sub->plan_name} subscription will be charged in {$days} days. Amount: {$sub->amount} {$sub->currency}.";
-        }
-        Notification::create([
-            'user_id' => $user->id,
-            'type' => 'info',
-            'title' => $title,
-            'message' => $msg,
-            'data' => [
-                'reminder_type' => 'renewal',
-                'days' => $days,
-                'plan' => $sub->plan_name,
-                'amount' => $sub->amount,
-                'currency' => $sub->currency,
-                'next_billing_date' => $sub->next_billing_date?->toDateString(),
-            ],
-            'priority' => $days === 1 ? 'urgent' : 'normal',
+        $cancelled = $sub->cancelled_at !== null;
+
+        app(NotificationService::class)->create($user, $cancelled ? 'subscription_ending_cancelled' : 'subscription_ending', [
+            'plan' => ucfirst((string) $sub->plan_type),
+            'days' => $days,
+            'date' => $endsAt->toFormattedDateString(),
+            'reminder_type' => 'renewal',
+            'ends_at' => $endsAt->toDateString(),
+            'priority' => $days === 1 ? 'urgent' : 'high',
+            'action_url' => $cancelled ? '/UserDashboard/Settings' : '/UserDashboard/Renew',
+            'action_text' => $cancelled ? 'Keep subscription' : 'Renew now',
         ]);
     }
 
