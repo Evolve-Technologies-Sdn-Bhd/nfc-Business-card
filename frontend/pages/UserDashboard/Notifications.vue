@@ -135,7 +135,7 @@
               class="group relative flex items-start gap-4 px-5 py-4 transition-colors"
               :class="[
                 notification.is_read ? 'hover:bg-secondary-50/70' : 'bg-accent-50/40 hover:bg-accent-50/70',
-                notification.action_url ? 'cursor-pointer' : '',
+                notification.action_url || contactDetails(notification) ? 'cursor-pointer' : '',
               ]"
               @click="handleNotificationClick(notification)"
             >
@@ -177,6 +177,95 @@
                     {{ notification.action_text || "Open" }}
                     <Icon :name="isExternal(notification.action_url) ? 'heroicons:arrow-top-right-on-square' : 'heroicons:arrow-right'" class="h-3.5 w-3.5" />
                   </span>
+                  <button
+                    v-if="contactDetails(notification)"
+                    type="button"
+                    class="inline-flex items-center gap-1 font-medium text-accent-700 hover:underline"
+                    :aria-expanded="expandedId === notification.id"
+                    :aria-controls="`contact-detail-${notification.id}`"
+                    @click.stop="handleNotificationClick(notification)"
+                  >
+                    {{ expandedId === notification.id ? "Hide message" : "View message" }}
+                    <Icon
+                      name="heroicons:chevron-down"
+                      class="h-3.5 w-3.5 transition-transform"
+                      :class="expandedId === notification.id ? 'rotate-180' : ''"
+                    />
+                  </button>
+                </div>
+
+                <!-- Contact form message: who sent it, what they wrote, and ways to reply -->
+                <div
+                  v-if="contactDetails(notification) && expandedId === notification.id"
+                  :id="`contact-detail-${notification.id}`"
+                  class="mt-3 cursor-auto rounded-xl border border-secondary-200 bg-white p-4 shadow-sm"
+                  @click.stop
+                >
+                  <dl class="grid gap-x-6 gap-y-2 text-body sm:grid-cols-[auto_1fr]">
+                    <dt class="text-secondary-500">Name</dt>
+                    <dd class="min-w-0 break-words font-medium text-secondary-900">
+                      {{ contactDetails(notification).name || "—" }}
+                    </dd>
+                    <template v-if="contactDetails(notification).email">
+                      <dt class="text-secondary-500">E-mail</dt>
+                      <dd class="min-w-0 break-all">
+                        <a :href="`mailto:${contactDetails(notification).email}`" class="text-accent-700 hover:underline">
+                          {{ contactDetails(notification).email }}
+                        </a>
+                      </dd>
+                    </template>
+                    <template v-if="contactDetails(notification).phone">
+                      <dt class="text-secondary-500">Phone</dt>
+                      <dd class="min-w-0 break-words">
+                        <a :href="`tel:${contactDetails(notification).phone.replace(/[^\d+]/g, '')}`" class="text-accent-700 hover:underline">
+                          {{ contactDetails(notification).phone }}
+                        </a>
+                      </dd>
+                    </template>
+                  </dl>
+
+                  <div class="mt-3 border-t border-secondary-100 pt-3">
+                    <p class="text-caption font-semibold uppercase tracking-[0.12em] text-secondary-500">Message</p>
+                    <p class="mt-1.5 whitespace-pre-wrap break-words text-body leading-relaxed text-secondary-800">{{ contactDetails(notification).message || "No message text." }}</p>
+                  </div>
+
+                  <div class="mt-4 flex flex-wrap gap-2">
+                    <a
+                      v-if="contactDetails(notification).email"
+                      :href="replyMailto(contactDetails(notification))"
+                      class="admin-btn admin-btn--primary admin-btn--sm"
+                    >
+                      <Icon name="heroicons:envelope" class="h-4 w-4" aria-hidden="true" />
+                      Reply by e-mail
+                    </a>
+                    <a
+                      v-if="whatsappLink(contactDetails(notification).phone)"
+                      :href="whatsappLink(contactDetails(notification).phone)"
+                      target="_blank"
+                      rel="noopener"
+                      class="admin-btn admin-btn--outline admin-btn--sm"
+                    >
+                      <Icon name="heroicons:chat-bubble-left-right" class="h-4 w-4" aria-hidden="true" />
+                      WhatsApp
+                    </a>
+                    <a
+                      v-if="contactDetails(notification).phone"
+                      :href="`tel:${contactDetails(notification).phone.replace(/[^\d+]/g, '')}`"
+                      class="admin-btn admin-btn--outline admin-btn--sm"
+                    >
+                      <Icon name="heroicons:phone" class="h-4 w-4" aria-hidden="true" />
+                      Call
+                    </a>
+                    <button
+                      v-if="contactDetails(notification).email"
+                      type="button"
+                      class="admin-btn admin-btn--ghost admin-btn--sm"
+                      @click="copyText(contactDetails(notification).email, 'E-mail copied')"
+                    >
+                      <Icon name="heroicons:clipboard-document" class="h-4 w-4" aria-hidden="true" />
+                      Copy e-mail
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -393,8 +482,66 @@ const clearFilters = () => {
   searchQuery.value = "";
 };
 
+// Contact form messages (type contact_request) carry the sender and their
+// message in `data`; the list line only says who it is from.
+const expandedId = ref(null);
+
+const notificationData = (notification) => {
+  const raw = notification?.data;
+  if (raw && typeof raw === "object") return raw;
+  if (typeof raw === "string") {
+    try {
+      return JSON.parse(raw) || {};
+    } catch {
+      return {};
+    }
+  }
+  return {};
+};
+
+const contactDetails = (notification) => {
+  if (notification?.type !== "contact_request") return null;
+  const d = notificationData(notification);
+  const details = {
+    name: String(d.name || "").trim(),
+    email: String(d.sender_email || "").trim(),
+    phone: String(d.sender_phone || "").trim(),
+    message: String(d.sender_message || "").trim(),
+  };
+  return details.email || details.phone || details.message ? details : null;
+};
+
+const replyMailto = (c) => {
+  const subject = encodeURIComponent("Re: your message on my NFCGo profile");
+  const quoted = c.message ? `\n\n---\n${c.name || "You"} wrote:\n${c.message}` : "";
+  const body = encodeURIComponent(`Hi ${c.name || "there"},${quoted}`);
+  return `mailto:${c.email}?subject=${subject}&body=${body}`;
+};
+
+// wa.me wants the number in international form, digits only. A local
+// Malaysian number (leading 0) gets the 60 country code.
+const whatsappLink = (phone) => {
+  let digits = String(phone || "").replace(/\D/g, "");
+  if (!digits) return null;
+  if (digits.startsWith("0")) digits = `6${digits}`;
+  return digits.length >= 8 ? `https://wa.me/${digits}` : null;
+};
+
+const copyText = async (text, done) => {
+  try {
+    await navigator.clipboard.writeText(text);
+    $toast.success(done);
+  } catch {
+    $toast.error("Could not copy. Select the text and copy it instead.");
+  }
+};
+
 const handleNotificationClick = async (notification) => {
   if (!notification.is_read) await markAsRead(notification.id);
+  if (contactDetails(notification)) {
+    expandedId.value = expandedId.value === notification.id ? null : notification.id;
+    return;
+  }
   const url = notification.action_url;
   if (!url) return;
   // Absolute links open outside the app; in-app paths use the router.
