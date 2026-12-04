@@ -1085,16 +1085,17 @@
               "{{ profile.tagline }}"
             </p>
 
-            <!-- Hero primary action — the single most important contact gesture -->
+            <!-- Hero actions: "Connect with me" leads, the other two share a row below -->
             <div
-              v-if="isFeatureEnabled('vcard_download') || isFeatureEnabled('social_sharing')"
+              v-if="isFeatureEnabled('vcard_download') || isFeatureEnabled('social_sharing') || isFeatureEnabled('contact_form')"
               :style="{
-                display: 'flex',
-                flexWrap: 'wrap',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
                 gap: isSmallMobile ? '10px' : '12px',
                 marginTop: isSmallMobile ? '22px' : '28px',
-                justifyContent: responsive.heroTwoCol ? 'flex-start' : 'center',
                 width: '100%',
+                maxWidth: '440px',
+                alignSelf: responsive.heroTwoCol ? 'flex-start' : 'center',
                 animation: 'fadeInUp 0.6s ease-out forwards',
                 opacity: 0,
                 animationDelay: '0.68s',
@@ -1102,51 +1103,91 @@
               }"
             >
               <button
+                v-if="isFeatureEnabled('contact_form')"
+                type="button"
+                class="hero-connect-cta"
+                @click="showContactForm = true"
+                @mouseover="(e) => handleHoverTransform(e, 'translateY(-2px)')"
+                @mouseout="(e) => handleHoverTransform(e, 'translateY(0)')"
+                :style="{
+                  '--cta-accent': 'rgba(232, 206, 150, 0.6)',
+                  gridColumn: '1 / -1',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '10px',
+                  width: '100%',
+                  padding: isMobile ? '16px 22px' : '17px 28px',
+                  borderRadius: '999px',
+                  border: 'none',
+                  background: 'linear-gradient(135deg, #f7ebcc 0%, #d4b479 42%, #a9854d 100%)',
+                  color: '#1b1407',
+                  fontSize: isMobile ? '15px' : '16px',
+                  fontWeight: 800,
+                  letterSpacing: '0.01em',
+                  cursor: 'pointer',
+                  boxShadow: '0 0 0 4px rgba(232, 206, 150, 0.14), 0 18px 42px -12px rgba(194, 160, 104, 0.85)',
+                  transition: 'transform 0.25s ease, box-shadow 0.25s ease',
+                }"
+              >
+                <Icon name="heroicons:chat-bubble-left-right" :style="{ width: '20px', height: '20px' }" aria-hidden="true" />
+                Connect with me
+                <Icon name="heroicons:arrow-right" :style="{ width: '16px', height: '16px', opacity: 0.85 }" aria-hidden="true" />
+              </button>
+              <button
                 v-if="isFeatureEnabled('vcard_download')"
+                type="button"
                 @click="saveContact"
                 @mouseover="(e) => handleHoverTransform(e, 'translateY(-2px)')"
                 @mouseout="(e) => handleHoverTransform(e, 'translateY(0)')"
                 :style="{
-                  display: 'inline-flex',
+                  gridColumn: isFeatureEnabled('social_sharing') ? 'auto' : '1 / -1',
+                  display: 'flex',
                   alignItems: 'center',
-                  gap: '10px',
-                  padding: isMobile ? '14px 24px' : '15px 30px',
-                  borderRadius: '999px',
-                  border: 'none',
-                  background: 'linear-gradient(135deg, #f0e3c4 0%, #c2a068 46%, #a9854d 100%)',
-                  color: '#1b1407',
-                  fontSize: isMobile ? '14px' : '15px',
-                  fontWeight: 700,
-                  letterSpacing: '0.01em',
-                  cursor: 'pointer',
-                  boxShadow: '0 16px 38px -12px rgba(194, 160, 104, 0.75)',
-                  transition: 'transform 0.25s ease, box-shadow 0.25s ease',
-                }"
-              >
-                <Icon name="heroicons:user-plus" :style="{ width: '18px', height: '18px' }" aria-hidden="true" />
-                Add to Contacts
-              </button>
-              <button
-                v-if="isFeatureEnabled('social_sharing')"
-                @click="showSocialShare = true"
-                @mouseover="(e) => handleHoverTransform(e, 'translateY(-2px)')"
-                @mouseout="(e) => handleHoverTransform(e, 'translateY(0)')"
-                :style="{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '10px',
-                  padding: isMobile ? '14px 22px' : '15px 26px',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  minWidth: 0,
+                  padding: isSmallMobile ? '12px 8px' : isMobile ? '13px 12px' : '14px 18px',
                   borderRadius: '999px',
                   background: 'rgba(255, 255, 255, 0.04)',
-                  border: `1px solid ${hexToRgba(heroColors.accent, 0.45)}`,
+                  border: `1px solid ${hexToRgba(heroColors.accent, 0.4)}`,
                   color: heroColors.primary,
-                  fontSize: isMobile ? '14px' : '15px',
+                  fontSize: isSmallMobile ? '12.5px' : isMobile ? '13px' : '14px',
                   fontWeight: 600,
+                  whiteSpace: 'nowrap',
                   cursor: 'pointer',
                   transition: 'transform 0.25s ease, background 0.25s ease',
                 }"
               >
-                <Icon name="heroicons:share" :style="{ width: '17px', height: '17px', color: heroColors.accent }" aria-hidden="true" />
+                <Icon name="heroicons:user-plus" :style="{ width: '17px', height: '17px', flexShrink: 0, color: heroColors.accent }" aria-hidden="true" />
+                Add to Contacts
+              </button>
+              <button
+                v-if="isFeatureEnabled('social_sharing')"
+                type="button"
+                @click="showSocialShare = true"
+                @mouseover="(e) => handleHoverTransform(e, 'translateY(-2px)')"
+                @mouseout="(e) => handleHoverTransform(e, 'translateY(0)')"
+                :style="{
+                  gridColumn: isFeatureEnabled('vcard_download') ? 'auto' : '1 / -1',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                  minWidth: 0,
+                  padding: isSmallMobile ? '12px 8px' : isMobile ? '13px 12px' : '14px 18px',
+                  borderRadius: '999px',
+                  background: 'rgba(255, 255, 255, 0.04)',
+                  border: `1px solid ${hexToRgba(heroColors.accent, 0.4)}`,
+                  color: heroColors.primary,
+                  fontSize: isSmallMobile ? '12.5px' : isMobile ? '13px' : '14px',
+                  fontWeight: 600,
+                  whiteSpace: 'nowrap',
+                  cursor: 'pointer',
+                  transition: 'transform 0.25s ease, background 0.25s ease',
+                }"
+              >
+                <Icon name="heroicons:share" :style="{ width: '16px', height: '16px', flexShrink: 0, color: heroColors.accent }" aria-hidden="true" />
                 Share Profile
               </button>
             </div>
@@ -7369,6 +7410,32 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+/* "Connect with me": the highlighted hero action, with a soft ring that breathes outward */
+.hero-connect-cta {
+  position: relative;
+  isolation: isolate;
+}
+.hero-connect-cta::after {
+  content: '';
+  position: absolute;
+  inset: -1.5px;
+  border-radius: inherit;
+  box-shadow: 0 0 0 0 var(--cta-accent);
+  animation: heroConnectPulse 2.6s ease-out infinite;
+  pointer-events: none;
+  z-index: -1;
+}
+.hero-connect-cta:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+@keyframes heroConnectPulse {
+  0% { box-shadow: 0 0 0 0 var(--cta-accent); }
+  70%, 100% { box-shadow: 0 0 0 12px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-connect-cta::after { animation: none; }
+}
 /* ---- Quick Actions header ---- */
 .qa-head {
   display: flex;
